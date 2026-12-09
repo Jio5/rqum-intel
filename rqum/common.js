@@ -39,7 +39,7 @@ RQUM.whenSignedIn = () => {
 
 RQUM.getConfig = async () => {
   const { rqumConfig } = await chrome.storage.local.get('rqumConfig');
-  return { captureEnabled: true, shareOwnStats: true, greenAttack: true, compactAttack: true, hideClanRecent: false, fortAlert: true, tierCosts: true, eyeButtons: true, attackFilters: true, ffaMarks: true, gearCheck: true, statRatio: true, dashboardPlus: true, voteInBar: true, dashAttackList: true, dashAssassinate: true, mercReminder: true, summaryHistory: true, buildingCosts: true, profileTiles: true, battleTotals: true, collapseCards: true, resultWindow: true, ...rqumConfig };
+  return { captureEnabled: true, shareOwnStats: true, greenAttack: true, compactAttack: true, hideClanRecent: false, fortAlert: true, tierCosts: true, eyeButtons: true, attackFilters: true, ffaMarks: true, gearCheck: true, statRatio: true, dashboardPlus: true, voteInBar: true, dashAttackList: true, dashAssassinate: true, mercReminder: true, summaryHistory: true, buildingCosts: true, profileTiles: true, goldWatch: true, battleTotals: true, collapseCards: true, resultWindow: true, ...rqumConfig };
 };
 
 // Fort alert (option fortAlert, on by default): the clan's members, me included, whose fort is at
@@ -191,13 +191,14 @@ RQUM.ageClass = (iso) => {
 RQUM.cleanName = (name) => String(name ?? '').replace(/^[^\p{L}\p{N}]+/u, '').trim() || name;
 
 // Renamed in the game (stats.former_name, set by the database): "✏️ was Deadly" next to the
-// name. Lists show it for RENAMED_DAYS; the intel card (always: true) keeps it.
+// name. Lists show it for RENAMED_DAYS; the intel card (always: true) keeps it, as a ✏️ alone
+// (compact: the old name on hover or tap).
 const RENAMED_DAYS = 7;
-RQUM.renamedTag = (former, always = false) => {
+RQUM.renamedTag = (former, always = false, compact = false) => {
   if (!former?.v) return null;
   const days = (Date.now() - new Date(former.at).getTime()) / 86400000;
   if (!always && !(days < RENAMED_DAYS)) return null;
-  const tag = el('span', 'rqum-renamed', `✏️ was ${RQUM.cleanName(former.v)}`);
+  const tag = el('span', `rqum-renamed${compact ? ' is-compact' : ''}`, compact ? '✏️' : `✏️ was ${RQUM.cleanName(former.v)}`);
   tag.title = `Renamed in the game: was "${RQUM.cleanName(former.v)}" (name change seen ${RQUM.formatAge(former.at)} ago)`;
   return tag;
 };
@@ -403,8 +404,9 @@ RQUM.el = el;
   document.addEventListener('contextmenu', (e) => { if (titled(e.target)) e.preventDefault(); }, true);
 })();
 
-// Shown at the top of the card instead of as rows: race and class (with their bonus), and the
-// clan (already before the name); the fort's % is not shown.
+// Shown at the top of the card instead of as rows: race and class (with their bonus), the
+// proficiency points under them (former_proficiency), and the clan (already before the name); the
+// fort's % is not shown.
 const CARD_TOP = new Set(['race', 'class', 'clan', 'fort_pct']);
 // The bonus each race and class gives (the game's Race & Class page).
 const RACE_BONUS = {
@@ -415,8 +417,8 @@ const RACE_BONUS = {
 Object.assign(RACE_BONUS, { humans: RACE_BONUS.human, goblins: RACE_BONUS.goblin, elves: RACE_BONUS.elf, giant: RACE_BONUS.giants,
   ent: RACE_BONUS.ents, dwarf: RACE_BONUS.dwarves, halfling: RACE_BONUS.halflings });
 const CLASS_BONUS = { fighter: '+4% offense', cleric: '+4% defense', thief: '+4% income', assassin: '+4% spy' };
-// "🧬 Undead (+5% offense) · ⚔️ Fighter (+5% offense)", and "✏️ was Human" in orange after
-// a race, class or clan that changed (stats.former_*, set by the database).
+// "🧬 Undead (+5% offense) · ⚔️ Fighter (+5% offense)", and a ✏️ in orange after a race,
+// class or clan that changed (stats.former_*, set by the database; "was Human" on hover or tap).
 function identityLine(stats) {
   const race = stats.race?.v ?? stats.report_info?.v?.race;
   const cls = stats.class?.v ?? stats.report_info?.v?.class;
@@ -443,9 +445,50 @@ function identityLine(stats) {
 }
 function changedTag(key, former) {
   const was = String(former.v || '').trim() || 'no clan';
-  const tag = el('span', 'rqum-renamed', `✏️ ${key === 'clan' ? 'clan ' : ''}was ${was}`);
+  const tag = el('span', 'rqum-renamed is-compact', '✏️');
   tag.title = `${key[0].toUpperCase()}${key.slice(1)} changed in the game: was "${was}" (change seen ${RQUM.formatAge(former.at)} ago)`;
   return tag;
+}
+
+// "🏅 STR 20 · CON 9 · DEX 0 · VIG 7 · WLT 0 · CHA 20": the proficiency points worked out from
+// their last spy report (stats.former_proficiency, set by the database: rqum_private.proficiency;
+// a former_* key so that the cards before 1.4.1 do not show it as a row).
+// "?" not known; several unknown: the points they share ("CON + CHA = 21"); "+1 free": points
+// not spent. The how on hover or tap. A member using RQUM 1.4.3: their real points instead,
+// read from their own Proficiency page every hour (src 'self').
+const PROF_KEYS = [['str', 'STR', 'Strength', 'offense'], ['con', 'CON', 'Constitution', 'defense'], ['dex', 'DEX', 'Dexterity', 'spy offense'],
+  ['vig', 'VIG', 'Vigilance', 'spy defense'], ['wlt', 'WLT', 'Wealth', 'income'], ['cha', 'CHA', 'Charisma', 'price reduction']];
+function proficiencyLine(stats) {
+  const p = stats.former_proficiency?.v;
+  if (!p || typeof p !== 'object' || PROF_KEYS.every(([k]) => p[k] == null)) return null;
+  const deduced = new Set(Array.isArray(p.deduced) ? p.deduced : []);
+  const line = el('div', 'rqum-card__prof');
+  line.append('🏅 ');
+  PROF_KEYS.forEach(([k, short, long], i) => {
+    if (i) line.append(' · ');
+    const known = p[k] != null;
+    const part = el('span', `rqum-card__prof-pt${known ? '' : ' is-unknown'}`, `${short} ${known ? p[k] : '?'}`);
+    part.title = known ? `${long}: ${p[k]} point${p[k] === 1 ? '' : 's'}${deduced.has(k) ? ` (the rest of the level's ${p.lvl} points)` : ''}` : `${long}: not known`;
+    line.appendChild(part);
+  });
+  const unknown = PROF_KEYS.filter(([k]) => p[k] == null).map(([, short]) => short);
+  if (unknown.length > 1 && p.rest != null) line.append(el('span', 'rqum-card__bonus', ` (${unknown.join(' + ')} = ${p.rest})`));
+  if (p.free > 0) line.append(el('span', 'rqum-card__bonus', ` · +${p.free} free`));
+  // A report of a lower level than theirs now: the points of then (they have more since).
+  const now = Number(stats.level?.v);
+  if (p.lvl && now > p.lvl) line.append(el('span', 'rqum-card__bonus', ` · at level ${p.lvl}`));
+  const at = p.at || stats.former_proficiency.at;
+  // A member's own Proficiency page (src self, from 1.4.3): their real points.
+  if (stats.former_proficiency.src === 'self') {
+    line.title = `Their real proficiency points: read from their own Proficiency page by their RQUM ${RQUM.formatAge(at)} ago.`;
+    return line;
+  }
+  line.title = [
+    `Proficiency points worked out from their spy report of ${RQUM.formatAge(at)} ago${p.lvl ? ` (level ${p.lvl}: ${p.lvl} points)` : ''}.`,
+    'Each stat: total ÷ the base of the units and what they hold (one weapon, armor and battle upgrade each) gives its bonus in %; minus race, class, Spy Academy (spy) or Mine (income), the rest is the points (1 % a point, 20 at most).',
+    'Charisma, or one stat not known: the rest of the level\'s points.',
+  ].join('\n');
+  return line;
 }
 
 // Latest known stats of one player (a row from rqum_get_players), each with its own age.
@@ -514,6 +557,8 @@ function ratioLine(card, player) {
 RQUM.intelCard = (player, options = {}) => {
   const card = el('div', 'rqum-card');
   const title = el('div', 'rqum-card__title', RQUM.withClan(player.player_name || `#${player.player_id}`, player.stats?.clan?.v));
+  const renamed = RQUM.renamedTag(player.stats?.former_name, true, true);
+  if (renamed) title.appendChild(renamed);
   // ⟳: this player only, asked again from the database (the figures are otherwise kept 2 minutes).
   if (player.player_id != null && RQUM.fetchPlayer) {
     const again = el('button', 'rqum-card__refresh', '⟳');
@@ -534,10 +579,10 @@ RQUM.intelCard = (player, options = {}) => {
     title.appendChild(again);
   }
   card.appendChild(title);
-  const renamed = RQUM.renamedTag(player.stats?.former_name, true);
-  if (renamed) card.appendChild(renamed);
   const identity = identityLine(player.stats || {});
   if (identity) card.appendChild(identity);
+  const prof = proficiencyLine(player.stats || {});
+  if (prof) card.appendChild(prof);
   card.appendChild(el('div', 'rqum-card__head',
     `Updated ${RQUM.formatAge(player.updated_at)} ago${player.updated_by ? ` by ${player.updated_by}` : ''}`));
   ratioLine(card, player);
@@ -1635,11 +1680,24 @@ RQUM.massView = (data, opts = {}) => {
   };
   const wrap = el('div', 'rqum-mass');
   wrap.appendChild(RQUM.freshLine(data.war, opts.reload));
-  wrap.appendChild(el('p', 'rqum-muted rqum-mass__intro', `TGO players known to RQUM (and the players added to the mass targets): who among us can hit them, and the units a mass would kill: Now (the attacks each member has left) and Best (everyone with ${MASS_ATTACKS} attacks of ${MASS_TURNS} turns, an assassination and a sabotage, and from when). Click a line for the details; untick a member there to leave them out of that mass.`));
+  // Two sub-tabs (the choice remembered in this browser): 🎯 Mass on TGO (our masses on them, as
+  // before) and 🛡️ Mass on us (what a TGO mass would cost each of our players, and the masses on
+  // us found in our logs).
+  const TAB_KEY = 'rqumMassTab';
+  let sub = 'tgo';
+  try { sub = localStorage.getItem(TAB_KEY) === 'us' ? 'us' : 'tgo'; } catch (_) { /* default */ }
+  const subTabs = el('div', 'rqum-ranking__tabs');
+  const tgoPane = el('div');
+  const usPane = el('div');
+  wrap.append(subTabs, tgoPane, usPane);
+  usPane.appendChild(el('p', 'rqum-muted rqum-mass__intro', `Our players (the alliance) and what a mass by TGO would cost them: the TGO players in range whose offense beats their defense, those whose spies get through, and the units a full TGO mass would kill (everyone of TGO in range with their ${MASS_ATTACKS} attacks of ${MASS_TURNS} turns, an assassination and a sabotage; worked out as our own masses, the other way). Raise the defense of those on top, or keep their units low.`));
+  const usHolder = el('div', 'rqum-mass__body');
+  usPane.appendChild(usHolder);
+  tgoPane.appendChild(el('p', 'rqum-muted rqum-mass__intro', `TGO players known to RQUM (and the players added to the mass targets): who among us can hit them, and the units a mass would kill: Now (the attacks each member has left) and Best (everyone with ${MASS_ATTACKS} attacks of ${MASS_TURNS} turns, an assassination and a sabotage, and from when). Click a line for the details; untick a member there to leave them out of that mass.`));
   // "🛡️ Mass on me?" sits in "🛡️ Masses on us" (on its own when that list could not be had).
-  if (opts.massOnMe && !Array.isArray(data.taken)) wrap.appendChild(RQUM.massOnMeView(opts));
-  if (Array.isArray(data.taken)) wrap.appendChild(RQUM.massesTakenView(data.taken, opts));
-  if (Array.isArray(data.masses)) wrap.appendChild(RQUM.massReportsView(data.masses, opts));
+  if (opts.massOnMe && !Array.isArray(data.taken)) usPane.appendChild(RQUM.massOnMeView(opts));
+  if (Array.isArray(data.taken)) usPane.appendChild(RQUM.massesTakenView(data.taken, opts));
+  if (Array.isArray(data.masses)) tgoPane.appendChild(RQUM.massReportsView(data.masses, opts));
   // "⏱️ Fewest turns": each order (and the plan "🚀 Start mass" keeps) has only the attacks needed
   // to reach their cap, the fewest possible (remembered in this browser).
   const TURNS_KEY = 'rqumMassFewTurns';
@@ -1656,17 +1714,94 @@ RQUM.massView = (data, opts = {}) => {
   });
   mode.append(modeBox, el('span', '', ' ⏱️ Fewest turns: the orders stop at their cap'));
   mode.title = 'Off: everyone makes all their attacks. On: the fewest attacks (10 turns each) whose mass still reaches their daily cap; the assassinations and sabotages are all kept (not counted in the turns). When their cap cannot be reached, every attack is needed.';
-  wrap.appendChild(mode);
+  tgoPane.appendChild(mode);
   const holder = el('div', 'rqum-mass__body');
-  wrap.appendChild(holder);
+  tgoPane.appendChild(holder);
   // The detail lines and orders left open, kept open when the figures are worked out again.
   const openRows = new Set();
   const openPlans = new Set();
   const fewCache = new Map();
 
+  // 🛡️ Mass on us: the TGO players as the attackers (as our members are on the other tab), from
+  // their figures known to RQUM (turns not known: 5 attacks each; their siege bonus not known: 0).
+  const isTgo = (t) => /^\W*tgo\W*$/i.test(String(t.stats?.clan?.v || ''));
+  const tgoAttackers = (data.targets || []).filter(isTgo).map((t) => ({ id: String(t.player_id), name: t.player_name,
+    level: num(t.stats, 'level'), off: num(t.stats, 'total_offense'), spy: num(t.stats, 'spy_offense'), siege: num(t.stats, 'siege_bonus') || 0,
+    workshop: num(t.stats, 'siege_workshop') || 0, academy: num(t.stats, 'spy_academy') || 0, turns: null, war: null }));
+  function paintTabs() {
+    subTabs.replaceChildren(...[['tgo', `🎯 Mass on TGO (${(data.targets || []).length})`], ['us', `🛡️ Mass on us (${(data.members || []).length})`]].map(([k, label]) => {
+      const b = el('button', k === sub ? 'is-active' : '', label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        if (sub === k) return;
+        sub = k;
+        try { localStorage.setItem(TAB_KEY, k); } catch (_) { /* not kept */ }
+        draw();
+      });
+      return b;
+    }));
+    tgoPane.hidden = sub !== 'tgo';
+    usPane.hidden = sub !== 'us';
+  }
+  // Each of our players as the target of a full TGO mass (rowOf's Best), the most units lost first.
+  function drawUs(rowOf) {
+    usHolder.textContent = '';
+    const short = (v) => RQUM.formatNumber(v);
+    const rows = (data.members || []).map((t) => rowOf(t, tgoAttackers, true))
+      .sort((a, b) => (b.army && b.def ? b.full.total : -1) - (a.army && a.def ? a.full.total : -1) || b.winners.length - a.winners.length);
+    const table = el('table', 'rqum-mass__table');
+    const head = el('tr');
+    for (const [h, title] of [['Player'], ['Def', 'Their defense as last seen by RQUM, and how old'], ['TGO ⚔️', 'TGO players whose offense beats their defense / TGO players in range (10 levels)'], ['Ratio', 'Best TGO offense ÷ their defense'],
+      ['🗡️💥', 'TGO players whose spy offense beats their spy defense (each can assassinate and sabotage once a day)'], ['Units', 'Their units (army)'], ['Can lose', `Units a full TGO mass would kill: everyone of TGO in range with their ${MASS_ATTACKS} attacks, assassination and sabotage (capped: 5 % of their units, ${MASS_DAY_CAP} a day)`]]) {
+      const th = el('th', '', h);
+      if (title) th.title = title;
+      head.appendChild(th);
+    }
+    table.appendChild(el('thead')).appendChild(head);
+    const body = table.appendChild(el('tbody'));
+    for (const r of rows) {
+      const tr = el('tr', 'rqum-mass__row');
+      const name = el('td', 'rqum-mass__name');
+      const b = el('button', 'rqum-link-btn', r.t.player_name || `#${r.t.player_id}`);
+      b.type = 'button';
+      b.addEventListener('click', () => opts.pick?.(String(r.t.player_id), r.t.player_name));
+      name.append(b, el('span', 'rqum-muted', r.level != null ? ` Lv ${r.level}` : ''));
+      const def = el('td', '', r.def ? `${r.def.floor ? '> ' : ''}${short(r.def.v)}` : '?');
+      if (r.seen) def.appendChild(el('span', `rqum-mass__age${Date.now() - Date.parse(r.seen) > 24 * 3600000 ? ' is-old' : ''}`, ` ${RQUM.formatAge(r.seen)}`));
+      const atk = el('td', r.winners.length ? 'is-lose' : '', r.def ? `${r.winners.length} / ${r.inRange.length}` : `? / ${r.inRange.length}`);
+      atk.title = r.winners.map((a) => `${a.name}: ×${a.ratio.toFixed(2)}`).join('\n') || (r.def ? 'No TGO player in range beats their defense' : 'Their defense is not known to RQUM');
+      const best = el('td', '', r.attackers[0]?.ratio ? `×${r.attackers[0].ratio.toFixed(2)}` : '—');
+      const spy = el('td', r.spies.length ? 'is-lose' : '', r.sdef ? `${r.spies.length}` : '?');
+      spy.title = r.sdef ? (r.spies.map((a) => a.name).join('\n') || 'No TGO spy in range gets through') : 'Their spy defense is not known to RQUM';
+      const units = el('td', '', r.army ? short(r.army) : '?');
+      const m = r.full;
+      const lose = el('td', `rqum-mass__kills${r.army && r.def && r.full.total >= 1 ? ' is-lose' : ''}`, r.army && r.def ? `${m.capped ? '≈' : ''}${Math.round(m.total)}` : '?');
+      if (r.army && r.def) {
+        const pct = m.cap ? Math.min(100, ((m.fromAttacks + m.fromAssassins) / m.cap) * 100) : 100;
+        const gauge = el('span', `rqum-mass__gauge${pct >= 100 ? ' is-full' : pct >= 70 ? ' is-near' : ''}`);
+        const fill = el('span', 'rqum-mass__gauge-fill');
+        fill.style.width = `${pct}%`;
+        gauge.appendChild(fill);
+        lose.append(gauge, el('span', 'rqum-mass__gauge-text', `${Math.round(pct)} % of cap (${Math.round(m.cap)})`));
+        lose.title = `A full TGO mass on them: ${r.winners.length} attacker${r.winners.length === 1 ? '' : 's'} winning, ${m.assassins} assassin${m.assassins === 1 ? '' : 's'}\nAttacks: ${Math.round(m.fromAttacks)} · assassinations: ${Math.round(m.fromAssassins)}\nCap: ${Math.round(m.cap)} (5 % of ${RQUM.formatExact(r.army)} units, at most ${MASS_DAY_CAP})${m.capped ? ': reached' : ''}${m.afterCapKills ? `\nAfter the cap: ${Math.round(m.afterCapKills)} more` : ''}${m.fortSim ? `\nFort: ${Math.round(m.fortSim.startHp)} → ${Math.round(m.fortSim.endHp)} / ${RQUM.formatExact(r.fortMax)} HP` : ''}`
+          + `${m.steps.length ? `\n\nTheir order:\n${m.steps.map((s) => `${s.who}: ${s.act === 'attack' ? `attack ×${s.n}` : s.act} (${Math.round(s.kills || 0)})`).join('\n')}` : ''}`;
+      } else lose.title = r.def ? 'Their units are not known to RQUM' : 'Their defense is not known to RQUM';
+      tr.append(name, def, atk, best, spy, units, lose);
+      body.appendChild(tr);
+    }
+    if (!rows.length) body.appendChild(el('tr')).appendChild(el('td', 'rqum-muted', 'No player of ours known to RQUM.'));
+    if (!tgoAttackers.length) usHolder.appendChild(el('p', 'rqum-muted', 'No TGO player known to RQUM: nobody to mass us.'));
+    const scroll = el('div', 'rqum-hit__scroll');
+    scroll.appendChild(table);
+    usHolder.appendChild(scroll);
+  }
+
   function draw() {
     holder.textContent = '';
-    const rows = (data.targets || []).map((t) => {
+    paintTabs();
+    // One target's figures with these attackers (side: our members, or TGO for 🛡️ Mass on us;
+    // light: Best and Now only, not the fewest-turns and fewest-members searches).
+    const rowOf = (t, side, light) => {
       const st = t.stats || {};
       const tid = String(t.player_id);
       const level = num(st, 'level');
@@ -1687,7 +1822,7 @@ RQUM.massView = (data, opts = {}) => {
       // report on them saw more (MASS_AFTER_CAP_SEEN: its last hits all killing the same few).
       const unitRows = (Array.isArray(st.report_army?.v) ? st.report_army.v : []).filter((u) => u.quantity > 0).length;
       const afterCap = Math.max(unitRows, massAfterCapSeen(data.masses, tid));
-      const inRange = allMembers.filter((m) => level != null && m.level != null && Math.abs(m.level - level) <= 10);
+      const inRange = side.filter((m) => level != null && m.level != null && Math.abs(m.level - level) <= 10);
       // Already done in 24 h by each member (their logs): attacks used, assassination / sabotage used,
       // and when everything is back (each attack's slot frees 24 h after it, to the second from their
       // last battles; a spy operation to the hour).
@@ -1913,12 +2048,15 @@ RQUM.massView = (data, opts = {}) => {
       }
       // How old their figures are: the defense's sighting (the report the mass relies on).
       const seen = st.total_defense?.at || st.report_army?.at || null;
+      if (light) return { t, st, level, def, sdef, army, protection, fortMax, inRange: attackers, everyone, attackers, winners, spies, done, fullCap, seen, readyAt, full, now: nowSim, total: full.total };
       return { t, st, level, def, sdef, army, protection, fortMax, inRange: attackers, everyone, attackers, winners, spies, done, fullCap, seen, readyAt, full, now: nowSim, total: full.total,
         lean: fewTurns ? { now: leastTurns(NOW), best: leastTurns(FULL) } : null,
         // Whatever is ticked: worked out once per target.
         fewestNow: fewCache.get(`${tid}|now`) ?? fewCache.set(`${tid}|now`, fewest(NOW)).get(`${tid}|now`),
         fewestBest: fewCache.get(`${tid}|best`) ?? fewCache.set(`${tid}|best`, fewest(FULL)).get(`${tid}|best`) };
-    }).sort((a, b) => b.total - a.total || b.winners.length - a.winners.length);
+    };
+    if (sub === 'us') return drawUs(rowOf);
+    const rows = (data.targets || []).map((t) => rowOf(t, allMembers)).sort((a, b) => b.total - a.total || b.winners.length - a.winners.length);
 
     const table = el('table', 'rqum-mass__table');
     const head = el('tr');
@@ -2239,7 +2377,7 @@ RQUM.massView = (data, opts = {}) => {
     'To be more precise: a fresh spy report on them (their defense, spy defense, units, fort and its maximum HP: each target lists what it lacks under its line); every member playing with RQUM and opening the game now and then (their offense, turns, buildings and logs reach the database by themselves); our members\' Dexterity (not read yet). Never known: their Vigilance, the losses and fort hits other clans gave them today, the exact protection between the game\'s three points.',
     'Figures from RQUM: their defense, spy defense, fort and units from spy reports and profiles; our offense, spy offense, turns, Siege Workshop and Spy Academy from each member\'s own RQUM (every hour); what we did in 24 h from each member\'s Battle Logs and spy logs (every 30 minutes). The units counted are those of their last spy report (their army when there is none).',
   ]) about.appendChild(el('p', '', line));
-  wrap.appendChild(about);
+  tgoPane.appendChild(about);
   return wrap;
 };
 
@@ -2268,7 +2406,7 @@ RQUM.massReportsView = (masses, opts = {}) => {
     if (m.done_at) {
       // "✅ Mass done": the report as soon as every member of its plan had their logs read since.
       const waiting = Array.isArray(m.waiting) ? m.waiting : [];
-      line.appendChild(el('span', '', `✅ ${m.target_name || `#${m.target_id}`}: done (${m.done_by || '?'}, ${RQUM.formatAge(m.done_at)} ago). Its report comes as soon as everyone's logs are read${waiting.length ? `: waiting for ${waiting.join(', ')} (their RQUM reads them every 30 minutes while their game is open)` : ''}; on Discord 1 hour after the last hit at the latest.`));
+      line.appendChild(el('span', '', `✅ ${m.target_name || `#${m.target_id}`}: done (${m.done_by || '?'}, ${RQUM.formatAge(m.done_at)} ago). Its report comes as soon as everyone's logs are read${waiting.length ? `: waiting for ${waiting.join(', ')} (their RQUM reads them within a minute while their game is open, from RQUM 1.4.4; ⟳ at the top of their RQUM window reads them now)` : ''}; on Discord 1 hour after the last hit at the latest.`));
     } else if (m.scheduled && Date.parse(m.started_at) > Date.now()) {
       // 📅 Scheduled: its time, who with; the target held out of the attack and spy lists from 24 h before.
       const at = new Date(m.started_at);
@@ -2366,6 +2504,15 @@ RQUM.massReportsView = (masses, opts = {}) => {
     tile('➕ Killed after cap', reached ? k(reached.bonus) : '—', reached ? 'the bonus once the cap is reached' : '');
     tile('💥 Sabotages', k(t.sabotages || 0), '');
     tile('🗡️ Assassinated', k(t.assassinated || 0), t.assassinations ? `in ${k(t.assassinations)} assassination${t.assassinations === 1 ? '' : 's'}` : '');
+    // Their population on their profile before the first hit and after the last (rqum_masses' pop):
+    // a first idea of their losses, from anyone, less the citizens they gained meanwhile.
+    const pop = m.pop || {};
+    if (pop.before && pop.after) {
+      const lost = Number(pop.before.v) - Number(pop.after.v);
+      tile('👥 Population', `${lost >= 0 ? '−' : '+'}${k(Math.abs(lost))}`, `${k(pop.before.v)} at ${time(pop.before.at, false)} → ${k(pop.after.v)} at ${time(pop.after.at, false)}`);
+    } else {
+      tile('👥 Population', '?', pop.before ? `${k(pop.before.v)} at ${time(pop.before.at, false)}: open their profile to see it after` : pop.after ? `${k(pop.after.v)} after, not seen before the mass` : 'not seen around the mass (their profile)');
+    }
     one.appendChild(tiles);
     // 📣 Post to Discord again (a message lost, or the report changed since): who started it, a
     // leader or the admin (the database checks); once every 10 minutes.
@@ -2899,6 +3046,41 @@ function rangeView(kind, data, opts = {}) {
   return wrap;
 }
 RQUM.threatsView = (data, opts) => rangeView('threats', data, opts);
+
+// FFA / 💰 Open members: who outside RQUM can still attack each of them now (as the Threats tab:
+// in range, offense above their defense, fewer than 5 attacks on them in the last 24 h from
+// their own Battle Logs). Being open is to give the gold to the clan rather than to an enemy:
+// nobody outside left, nobody of the clan needs to take it. ids: member ids.
+// -> Map id -> { known, hitters: [names] } (known false: their level or defense not known).
+RQUM.ffaOutsideHitters = async (ids) => {
+  const out = new Map();
+  if (!ids.length) return out;
+  const [players, clan, war] = await Promise.all([RQUM.send('playersTable'), RQUM.send('alliance'), RQUM.send('warClan')]);
+  const all = players.ok ? players.data || [] : [];
+  const members = new Map((clan.ok ? clan.data || [] : []).map((p) => [String(p.player_id), p.stats || {}]));
+  const wars = new Map((war.ok ? war.data || [] : []).map((w) => [String(w.player_id), w.stats || {}]));
+  const v = (s, k) => (s?.[k]?.v == null ? null : Number(s[k].v));
+  const now = Date.now();
+  for (const id of ids) {
+    const st = members.get(String(id)) || all.find((p) => String(p.player_id) === String(id))?.stats || {};
+    const level = v(st, 'level');
+    const def = v(st, 'total_defense');
+    if (level == null || def == null) { out.set(String(id), { known: false, hitters: [] }); continue; }
+    const attackers = wars.get(String(id))?.attackers || {};
+    const hitters = [];
+    for (const p of all) {
+      const ps = p.stats || {};
+      if (/rqum/i.test(String(ps.clan?.v || ''))) continue;
+      const lv = v(ps, 'level');
+      const off = v(ps, 'total_offense');
+      if (lv == null || Math.abs(lv - level) > 10 || off == null || off <= def) continue;
+      const used = (attackers[String(p.player_id)]?.recent || []).filter((e) => Date.parse(e.at) > now - 24 * 3600000).length;
+      if (used < MASS_ATTACKS) hitters.push(`${p.player_name} (${used}/${MASS_ATTACKS})`);
+    }
+    out.set(String(id), { known: true, hitters });
+  }
+  return out;
+};
 RQUM.targetsView = (data, opts) => rangeView('targets', data, opts);
 RQUM.spyThreatsView = (data, opts) => rangeView('spyThreats', data, opts);
 RQUM.spyTargetsView = (data, opts) => rangeView('spyTargets', data, opts);
@@ -3414,7 +3596,7 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digi
 RQUM.ffaView = (rows, opts) => {
   const wrap = el('div', 'rqum-ffa');
   const open = opts.open || [];
-  wrap.appendChild(el('p', 'rqum-muted', 'Members RQUM members may attack while they hold at least the gold shown (set yours in ⚙ Settings: an amount, or 3x your GPT). ✓: they hold it, as last seen. They then appear in your Attack list whatever its filters.'));
+  wrap.appendChild(el('p', 'rqum-muted', 'Members open to the clan right now: inside their hours, fort above their threshold, holding at least the gold shown. ✓: they hold it, as last seen. They then appear in your Attack list whatever its filters.'));
   if (opts.setFor) wrap.appendChild(ffaAddForm(open, opts));
   if (!open.length) wrap.appendChild(el('p', 'rqum-muted', 'Nobody is open right now.'));
   else wrap.appendChild(ffaList(open, opts));
@@ -4466,3 +4648,24 @@ RQUM.unreadNotifications = async () => {
     return Number(d?.unread_notifications) || 0;
   } catch (_) { return 0; }
 };
+
+// ---- Offline banner: Supabase not reachable, RQUM shows its last copies (background.js) ----
+(() => {
+  if (window.top !== window) return;
+  const KEY = 'rqumOffline';
+  let bar = null;
+  const show = (o) => {
+    if (!o) { bar?.remove(); bar = null; return; }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'rqum-offline-bar';
+      document.body.appendChild(bar);
+    }
+    const mins = Math.max(1, Math.round((Date.now() - (o.dataAt || o.since)) / 60000));
+    const age = mins >= 120 ? `${Math.round(mins / 60)} h` : `${mins} min`;
+    bar.textContent = `⚠️ RQUM offline: database not reachable, showing data from ${age} ago`;
+    bar.title = `Since ${new Date(o.since).toLocaleTimeString()}. RQUM tries again by itself; this goes away once the database answers.`;
+  };
+  chrome.storage.local.get(KEY).then((r) => show(r?.[KEY])).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[KEY]) show(ch[KEY].newValue); });
+})();

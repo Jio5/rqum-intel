@@ -241,6 +241,8 @@
 .rqum-renamed { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; background: rgba(249, 115, 22, 0.18);
   color: #fb923c; font-size: 11px; font-weight: 600; white-space: nowrap; vertical-align: 1px; cursor: help; }
 .rqum-card > .rqum-renamed { margin: 2px 0 4px; }
+/* On the card: a ✏️ alone, what changed on hover or tap. */
+.rqum-renamed.is-compact { margin-left: 4px; padding: 0 3px; font-size: 10px; }
 .rqum-list__detail a, .rqum-panel__link { color: var(--color-gold, #d4af37); font-size: 11px; }
 .rqum-panel__link { display: inline-block; margin-top: 8px; }
 
@@ -655,6 +657,10 @@ details.rqum-keys[open] > .rqum-keys__title::before { content: '▾ '; }
 .rqum-panel__tabs .rqum-panel__tab { flex: 1 0 18%; }
 .rqum-card__identity { margin: 2px 0 6px; font-size: 12px; color: var(--color-text, #e8e8e8); }
 .rqum-card__bonus { color: var(--color-text-muted, #9a9aa0); }
+/* Proficiency points, under race and class. */
+.rqum-card__prof { margin: -4px 0 6px; font-size: 11px; color: var(--color-text, #e8e8e8); cursor: help; }
+.rqum-card__prof-pt { white-space: nowrap; }
+.rqum-card__prof-pt.is-unknown { color: var(--color-text-muted, #9a9aa0); }
 /* "To the last tier" and "units against their gear" chips (Training, Armory, Battle Upgrades):
    one look, grey labels, the figures in colour. */
 .rqum-tier-chip, .rqum-gear-chip { display: inline-block; margin-left: 8px; padding: 2px 9px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 6px;
@@ -791,7 +797,10 @@ details.rqum-keys[open] > .rqum-keys__title::before { content: '▾ '; }
 }
 /* Quick Assassinate (dash-assassinate.js): avatar, name, clan, level, Spy Def, ⚠️, used (+ timer),
    units, Assassinate. */
-.rqum-qas-list .rqum-grid-head, .rqum-qas-list .dash-qa-row.rqum-grid { grid-template-columns: 30px minmax(90px, 240px) 24px minmax(54px, 1fr) 22px 100px 86px 96px; }
+.rqum-qas-list .rqum-grid-head, .rqum-qas-list .dash-qa-row.rqum-grid { grid-template-columns: 30px minmax(90px, 240px) 24px minmax(54px, 1fr) 22px 86px 110px 84px; }
+.rqum-grid .rqum-qas-cd { color: #f5c842; font-size: 0.78rem; font-weight: 600; text-align: center; white-space: nowrap; }
+.rqum-grid .rqum-qas-op.is-maxed { color: #ef4444; font-weight: 600; }
+.rqum-grid .rqum-qas-sabo { padding: 0.25rem 0.45rem; font-size: 0.78rem; white-space: nowrap; margin: 0 !important; }
 .rqum-qas-list .rqum-grid-head > span:nth-child(9) { text-align: left; }
 .rqum-grid .rqum-qas-used.is-maxed { color: #ef4444; font-weight: 600; }
 .rqum-qas-list .rqum-grid-head > :nth-child(4), .rqum-qas-list .dash-qa-row.rqum-grid > :nth-child(4) { text-align: right; }
@@ -800,7 +809,8 @@ details.rqum-keys[open] > .rqum-keys__title::before { content: '▾ '; }
 .rqum-grid .rqum-qas-cat { width: 100%; min-width: 0; padding: 0.2rem !important; font-size: 0.75rem; }
 .rqum-grid .rqum-qas-go { padding: 0.25rem 0.45rem; font-size: 0.78rem; white-space: nowrap; margin: 0 !important; }
 @media (max-width: 768px) {
-  .rqum-qas-list .rqum-grid-head, .rqum-qas-list .dash-qa-row.rqum-grid { grid-template-columns: minmax(60px, 1fr) 18px 44px 16px 52px 66px 76px; column-gap: 0.2rem; }
+  .rqum-qas-list .rqum-grid-head, .rqum-qas-list .dash-qa-row.rqum-grid { grid-template-columns: minmax(60px, 1fr) 18px 44px 16px 52px 70px 56px; column-gap: 0.2rem; }
+  .rqum-grid .rqum-qas-sabo { padding: 0.2rem 0.25rem; font-size: 0.68rem; }
   .rqum-qas-list .rqum-qas-timer { display: block; font-size: 0.6rem; }
   .rqum-grid .rqum-qas-go { padding: 0.2rem 0.25rem; font-size: 0.68rem; }
 }
@@ -819,6 +829,14 @@ details.rqum-keys[open] > .rqum-keys__title::before { content: '▾ '; }
 .rqum-sum-dot { fill: #d4a24c; stroke: #17171f; stroke-width: 1; vector-effect: non-scaling-stroke; transition: r 0.1s ease; }
 .rqum-sum-dot.is-active { fill: #f0c878; r: 4.5; }
 .rqum-sum-hit { fill: transparent; cursor: pointer; }
+.rqum-sum-svg.is-red .rqum-sum-area { fill: rgba(239,68,68,0.16); }
+.rqum-sum-svg.is-red .rqum-sum-line { stroke: #ef4444; }
+.rqum-sum-svg.is-red .rqum-sum-dot { fill: #ef4444; }
+.rqum-sum-svg.is-red .rqum-sum-dot.is-active { fill: #f87171; }
+.rqum-sum-metrics { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.rqum-sum-metrics button { background: transparent; border: 1px solid #3a3a48; border-radius: 4px; color: #9a968a; font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.rqum-sum-metrics button:hover { color: #e8e4d8; }
+.rqum-sum-metrics button.is-on { border-color: #d4a24c; color: #d4a24c; }
 .rqum-sum-axis { display: flex; justify-content: space-between; font-size: 11px; color: #9a968a; margin-top: 2px; }
 .rqum-sum-tip { position: fixed; z-index: 2147483647; pointer-events: none; opacity: 0; background: #1c1c26; border: 1px solid #3a3a48; border-radius: 6px;
   padding: 6px 10px; font-size: 12px; line-height: 1.4; color: #e6e2d6; box-shadow: 0 2px 8px rgba(0,0,0,0.4); white-space: nowrap; transition: opacity 0.08s ease; }
@@ -1028,6 +1046,7 @@ table.rqum-bt .rqum-bt__net th, table.rqum-bt .rqum-bt__net td { border-bottom: 
 .rqum-mass__row:hover > td { background: rgba(255,255,255,.03); }
 .rqum-mass__kills { font-weight: 700; color: #22c55e; }
 .rqum-mass .is-win { color: #22c55e; }
+.rqum-mass .is-lose { color: #ef4444; font-weight: 600; } /* 🛡️ Mass on us: TGO players who can hit us */
 .rqum-mass .is-loss { color: #ef4444; }
 .rqum-mass__detail > td { padding: 2px 0 8px 12px; }
 .rqum-mass__age { font-size: 10px; color: #9aa0b5; font-weight: 400; }
@@ -1105,3 +1124,57 @@ table.rqum-bt .rqum-bt__net th, table.rqum-bt .rqum-bt__net td { border-bottom: 
 .rqum-prefs__bar { width: 60px; }
 .rqum-prefs__bar span { display: block; height: 6px; border-radius: 3px; background: #d4af37; }
 .rqum-prefs th { padding-top: 8px; }
+/* Tick watch on a profile (gold-watch.js). */
+.rqum-gw { position: fixed; right: 16px; bottom: 16px; z-index: 9999; width: 250px; padding: 0.6rem 0.75rem; border: 1px solid var(--color-border, #2a2a3a); border-radius: 10px; background: rgba(16,16,24,0.96); color: #e6e2d6; font-size: 0.85rem; box-shadow: 0 6px 20px rgba(0,0,0,0.5); }
+.rqum-gw__head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 0.3rem; cursor: move; user-select: none; touch-action: none; }
+.rqum-gw__x { background: none; border: 0; color: #9aa0b5; cursor: pointer; font-size: 0.9rem; padding: 0 0.2rem; }
+.rqum-gw__gold { font-size: 1.35rem; }
+.rqum-gw__gold strong { color: #facc15; transition: color 1.5s; }
+.rqum-gw__gold strong.is-up { color: #4ade80; transition: none; }
+.rqum-gw__gold strong.is-down { color: #f87171; transition: none; }
+.rqum-gw__prot { color: #60a5fa; font-size: 0.8rem; }
+.rqum-gw__meta { font-size: 0.75rem; margin: 0.15rem 0 0.35rem; }
+.rqum-gw__diag { font-size: 0.72rem; margin: -0.2rem 0 0.35rem; cursor: help; white-space: pre-line; }
+.rqum-gw__hist { font-size: 0.75rem; margin: -0.2rem 0 0.4rem; }
+.rqum-gw__hist summary { cursor: pointer; user-select: none; }
+.rqum-gw__hist ol { list-style: none; margin: 0.2rem 0 0; padding: 0; max-height: 9rem; overflow-y: auto; }
+.rqum-gw__hist li { padding: 1px 0; border-bottom: 1px solid rgba(255,255,255,0.06); white-space: nowrap; }
+.rqum-gw__hist .is-up { color: #4ade80; }
+.rqum-gw__hist .is-down { color: #f87171; }
+.rqum-gw__min { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; margin-bottom: 0.4rem; }
+.rqum-gw__min input { flex: 1; min-width: 0; padding: 0.15rem 0.35rem; background: rgba(0,0,0,0.35); color: inherit; border: 1px solid var(--color-border, #2a2a3a); border-radius: 5px; }
+.rqum-gw__btns { display: flex; gap: 0.4rem; }
+.rqum-gw__btns .btn { flex: 1; }
+.rqum-gw:not(.is-on) .rqum-gw__prot { display: none; }
+.rqum-gw.is-on { border-color: #facc15; }
+.rqum-gw.is-flash { animation: rqum-gw-flash 0.4s ease-in-out 4; }
+@keyframes rqum-gw-flash { 50% { background: rgba(250,204,21,0.45); } }
+/* Quick Assassinate: an operation available and my Spy Offense above their Spy Defense */
+.rqum-grid .btn.rqum-qas-win { background: #16a34a !important; border-color: #16a34a !important; color: #fff !important; }
+.rqum-grid .btn.rqum-qas-win:hover { background: #15803d !important; border-color: #15803d !important; }
+/* Members' titles (titles.js): roster column and profile line */
+.rqum-title { color: #f5c842; font-weight: 600; }
+.rqum-title-wrap { display: inline-flex; align-items: center; gap: 0.35rem; }
+.rqum-title-edit { background: none; border: 0; padding: 0; cursor: pointer; opacity: 0.45; font-size: 0.8rem; }
+.rqum-title-edit:hover { opacity: 1; }
+.rqum-title-profile { margin-top: 0.2rem; font-size: 0.95rem; }
+/* Offline banner (common.js) */
+.rqum-offline-bar { position: fixed; left: 12px; bottom: 12px; z-index: 99999; background: #3a2a0c; color: #f5c842; border: 1px solid #c8a13a; border-radius: 8px; padding: 6px 12px; font: 600 12.5px system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.4); cursor: help; }
+/* Corruption tab (corruption.js) */
+.rqum-corr-search { width: 100%; margin: 4px 0 8px; }
+.rqum-corr-card { border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 8px; margin-bottom: 6px; }
+.rqum-corr-card summary { cursor: pointer; }
+.rqum-corr-player { color: #f5c842; font-weight: 600; }
+.rqum-corr-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+.rqum-corr-table th, .rqum-corr-table td { text-align: left; padding: 2px 6px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.rqum-corr-ok { color: #4ade80; }
+.rqum-corr-ko { color: #f87171; }
+.rqum-corr-more { margin-top: 6px; }
+/* FFA questions popup (ffa-ask.js) */
+.rqum-ffa-ask { position: fixed; inset: 0; z-index: 100000; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.rqum-ffa-ask__box { background: #1b1424; color: #e8e2f0; border: 1px solid #c8a13a; border-radius: 10px; padding: 16px 20px; width: min(520px, 94vw); max-height: 90vh; overflow: auto; font: 14px system-ui, sans-serif; }
+.rqum-ffa-ask__box h3 { margin: 0 0 6px; color: #f5c842; }
+.rqum-ffa-ask__q { display: block; margin: 12px 0; }
+.rqum-ffa-ask__q input[type=time], .rqum-ffa-ask__q input[type=number], .rqum-ffa-ask__gold { width: 110px; margin: 0 4px; }
+.rqum-ffa-ask__actions { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.rqum-ffa-mine { margin-bottom: 8px; }
