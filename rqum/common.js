@@ -4651,7 +4651,7 @@ RQUM.unreadNotifications = async () => {
 
 // ---- Offline banner: Supabase not reachable, RQUM shows its last copies (background.js) ----
 (() => {
-  if (window.top !== window) return;
+  if (window.top !== window || typeof chrome === 'undefined' || !chrome.storage?.local) return; // (the web page has no extension storage)
   const KEY = 'rqumOffline';
   let bar = null;
   const show = (o) => {
@@ -4669,3 +4669,85 @@ RQUM.unreadNotifications = async () => {
   chrome.storage.local.get(KEY).then((r) => show(r?.[KEY])).catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[KEY]) show(ch[KEY].newValue); });
 })();
+
+// ---- FFA answers form (ffa-ask.js popup, the web page's FFA tab) --------------------------
+// The 3 questions: gold from (a value, "3x" GPT, or never), hours (local time, saved in UTC
+// minutes), fort threshold (%). s: rqum_member_settings' answer; myId: my player id;
+// save({ gold, gpt, from, to, fort }) -> { ok, error }; onSaved(); cancel: () => void or null.
+RQUM.ffaAnswerForm = (s, myId, { save, onSaved, cancel, note } = {}) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  const off = () => new Date().getTimezoneOffset();
+  const toUtc = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return (((h * 60 + m + off()) % 1440) + 1440) % 1440; };
+  const toLocal = (min) => { const v = (((min - off()) % 1440) + 1440) % 1440; return `${pad(Math.floor(v / 60))}:${pad(v % 60)}`; };
+  s = s || {};
+  const answered = !!s.ffa_answered?.[myId];
+  const box = el('form', 'rqum-ffa-ask__box');
+  box.append(el('h3', '', '⚔️ RQUM FFA: when may the clan attack you?'),
+    el('p', 'rqum-muted', 'Members see you in their Attack lists only when all 3 answers allow it.'));
+
+  const never = el('input'); never.type = 'checkbox';
+  const gold = el('input', 'rqum-ffa-ask__gold');
+  gold.placeholder = '5M, 800k, 0 or 3x';
+  gold.title = 'A number like 5M, 800k or 0 (any gold), or "3x" for 3 times your gold per turn';
+  if (s.attack_gpt?.[myId] != null) gold.value = `${Number(s.attack_gpt[myId])}x`;
+  else if (s.attack_gold_set?.[myId] != null) gold.value = RQUM.formatNumber(s.attack_gold_set[myId]);
+  else if (answered) never.checked = true;
+  const syncNever = () => { gold.disabled = never.checked; };
+  never.addEventListener('change', syncNever);
+  syncNever();
+  const q1 = el('div', 'rqum-ffa-ask__q');
+  const neverLbl = el('label', 'rqum-muted');
+  neverLbl.append(never, ' never attack me');
+  q1.append(el('b', '', '1. From how much gold on hand? '), gold, ' ', neverLbl,
+    el('div', 'rqum-muted', 'A value (5M, 800k, 0 = any) or times your gold per turn (3x).'));
+
+  const from = el('input'); from.type = 'time'; from.required = true;
+  const to = el('input'); to.type = 'time'; to.required = true;
+  const w = s.open_window?.[myId];
+  from.value = w ? toLocal(w[0]) : '00:00';
+  to.value = w ? toLocal(w[1]) : '00:00';
+  const q2 = el('div', 'rqum-ffa-ask__q');
+  q2.append(el('b', '', '2. Between which hours? '), 'from ', from, ' to ', to,
+    el('div', 'rqum-muted', 'Your local time. The same hour twice (00:00 to 00:00) = all day; 23:00 to 08:00 goes across midnight.'));
+
+  const fort = el('input'); fort.type = 'number'; fort.min = '0'; fort.max = '100'; fort.required = true;
+  fort.value = s.open_fort?.[myId] ?? 50;
+  const q3 = el('div', 'rqum-ffa-ask__q');
+  q3.append(el('b', '', '3. Not attacked any more when my fort is under '), fort, ' %', el('div', 'rqum-muted', '0 = whatever my fort.'));
+
+  const ok = el('button', 'rqum-btn', 'Save');
+  ok.type = 'submit';
+  const actions = el('div', 'rqum-ffa-ask__actions');
+  actions.appendChild(ok);
+  if (cancel) {
+    const c = el('button', 'rqum-btn rqum-btn--ghost', 'Cancel');
+    c.type = 'button';
+    c.addEventListener('click', cancel);
+    actions.appendChild(c);
+  }
+  if (note) actions.appendChild(el('span', 'rqum-muted', note));
+  box.append(q1, q2, q3, actions);
+
+  box.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let g = null; let x = null;
+    if (!never.checked) {
+      const raw = gold.value.trim().toLowerCase().replace(/\s+/g, '');
+      const times = raw.match(/^(\d+(?:[.,]\d+)?)x$|^x(\d+(?:[.,]\d+)?)$/);
+      if (times) x = Math.round(Number((times[1] || times[2]).replace(',', '.')) * 100);
+      else {
+        g = raw === '' ? NaN : RQUM.parseGold(gold.value);
+        if (g == null || Number.isNaN(g)) return RQUM.toast('Gold: a number like 5M, 800k or 0, or 3x; or tick "never"', true);
+      }
+    }
+    const f = Number(fort.value);
+    if (!(f >= 0 && f <= 100)) return RQUM.toast('Fort: from 0 to 100 %', true);
+    ok.disabled = true;
+    const r = await save({ gold: g, gpt: x, from: toUtc(from.value), to: toUtc(to.value), fort: Math.round(f) });
+    ok.disabled = false;
+    if (!r?.ok) return RQUM.toast(r?.error || 'Not saved', true);
+    RQUM.toast('Saved: your FFA answers');
+    onSaved?.();
+  });
+  return box;
+};

@@ -641,26 +641,21 @@
   // ---- FFA tab -----------------------------------------------------------------------
   async function renderFfaTab(body) {
     body.replaceChildren(el('p', 'rqum-muted', 'Loading…'));
-    let rows;
-    try { rows = await call('rqum_ffa_list'); } catch (err) {
-      body.replaceChildren(el('p', 'rqum-muted', err.message));
+    const [shared, players, me] = await Promise.all(['rqum_member_settings', 'rqum_alliance', 'rqum_me'].map((fn) => rpc(fn).catch(() => null)));
+    if (!shared || !players) {
+      body.replaceChildren(el('p', 'rqum-muted', 'Could not read the FFA (try again)'));
       return;
     }
-    // Members open from some gold (their ⚙ Settings in the extension), me left out.
-    const [shared, players, me] = await Promise.all(['rqum_member_settings', 'rqum_alliance', 'rqum_me'].map((fn) => rpc(fn).catch(() => null)));
-    body.replaceChildren(RQUM.ffaView(rows || [], {
-      open: shared && players ? RQUM.ffaOpenRows(shared.attack_gold, players, { name: me?.name }, shared.attack_set_by) : [],
-      // Leaders add or remove a member themselves.
-      players: players || [],
+    const key = (n) => String(n ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const mine = me?.name ? players.find((p) => key(p.player_name) === key(me.name)) : null;
+    const myId = mine ? String(mine.player_id) : null;
+    const view = RQUM.ffaView([], {
+      open: RQUM.ffaOpenRows(shared.attack_gold, players, { name: me?.name }, shared.attack_set_by),
+      players,
       setFor: me?.officer ? async (playerId, gold, gpt) => {
         try { await call('rqum_ffa_set_for', { p_player_id: Number(playerId), p_gold: gold, p_gpt: gpt }); return { ok: true }; }
         catch (err) { return { ok: false, error: err.message }; }
       } : null,
-      // No id nor name needed: the database takes the personal key's owner.
-      set: async (hours, minGold) => {
-        try { await call('rqum_ffa_set', { p_player_id: null, p_name: null, p_hours: hours, p_min_gold: minGold || 0 }); return { ok: true }; }
-        catch (err) { return { ok: false, error: err.message }; }
-      },
       reload: () => renderFfaTab(body),
       profileLink: (id) => {
         const link = el('a', '', 'Open in the game →');
@@ -669,7 +664,26 @@
         link.rel = 'noopener';
         return link;
       },
-    }));
+    });
+    // My 3 FFA answers (gold, hours, fort): asked here too, open until answered.
+    const parts = [];
+    if (myId && me?.name) {
+      const answered = !!shared.ffa_answered?.[myId];
+      const box = el('details', 'rqum-ffa-web');
+      box.open = !answered;
+      box.appendChild(el('summary', '', answered ? '⚔️ My FFA answers (gold, hours, fort)' : '⚠️ The FFA was reset: answer the 3 questions'));
+      box.appendChild(RQUM.ffaAnswerForm(shared, myId, {
+        save: async (a) => {
+          try {
+            await call('rqum_ffa_answer', { p_player_id: Number(myId), p_name: me.name, p_gold: a.gold, p_gpt: a.gpt, p_from: a.from, p_to: a.to, p_fort: a.fort });
+            return { ok: true };
+          } catch (err) { return { ok: false, error: err.message }; }
+        },
+        onSaved: () => renderFfaTab(body),
+      }));
+      parts.push(box);
+    }
+    body.replaceChildren(...parts, view);
   }
 
   // ---- My entries tab: my manual entries, each correctable --------------------------
