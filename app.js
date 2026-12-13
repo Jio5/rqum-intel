@@ -651,6 +651,8 @@
     const myId = mine ? String(mine.player_id) : null;
     const view = RQUM.ffaView([], {
       open: RQUM.ffaOpenRows(shared.attack_gold, players, { name: me?.name }, shared.attack_set_by),
+      shared,
+      me: { name: me?.name },
       players,
       setFor: me?.officer ? async (playerId, gold, gpt) => {
         try { await call('rqum_ffa_set_for', { p_player_id: Number(playerId), p_gold: gold, p_gpt: gpt }); return { ok: true }; }

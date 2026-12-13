@@ -275,6 +275,7 @@ const STAT_ORDER = [
   'rank_overall', 'rank_offense', 'rank_defense', 'rank_level', 'rank_gold_stolen', 'rank_net_worth',
   'rank_attack_wins', 'rank_total_kills', 'rank_defense_wins', 'rank_fort_damage', 'rank_richest', 'rank_gold_spent',
   'wealth', 'gold_plundered', 'gold_lost', 'gold_ratio', 'units_killed', 'units_lost', 'kd_ratio', 'attack_wins', 'sabotages', 'assassin_kills',
+  'best_hit_gold', 'best_hit_kills', 'best_assassination',
   'gold_on_hand', 'army', 'population', 'fort_pct', 'clan',
 ];
 // Stats with an hourly history (supabase/schema.sql, rqum_history): a tap shows their graph.
@@ -317,7 +318,7 @@ const CARD_MAX_STATS = 18;
 // Labels that "key with spaces" would get wrong.
 const STAT_LABELS = {
   kd_ratio: 'K/D Ratio', gold_plundered: 'Total Gold Plundered', gold_lost: 'Total Gold Loss', gold_ratio: 'Gold Ratio', gold_per_turn: 'Gold per Turn',
-  sabotages: 'Sabotages', assassin_kills: 'Units Assassinated', attack_wins: 'Attack Wins', fort_pct: 'Fort',
+  sabotages: 'Sabotages', assassin_kills: 'Units Assassinated', best_hit_gold: 'Best Hit (gold)', best_hit_kills: 'Best Hit (kills)', best_assassination: 'Best Assassination', attack_wins: 'Attack Wins', fort_pct: 'Fort',
 };
 // The 4 combat stats get the game's colours (rqum.css) and the game's own icons
 // (copies of darkthronegame.com/images/icons/sidebar/hntc/hntc-*-icon.png in icons/stats).
@@ -781,6 +782,9 @@ const RANKINGS = [
   ['attack_wins', '🏹 Attack wins', 'attacks won', 'Attacks won (the game\'s Battle Logs), read from RQUM 0.7.17 on.'],
   ['kd_ratio', '📈 Best K/D', 'K/D ratio', 'Units killed ÷ units lost in battles (the game\'s Battle Logs).', 2],
   ['gold_plundered', '💰 Gold plundered', 'gold plundered this season', 'Gold plundered this season (the game\'s Daily Summary).'],
+  ['best_hit_gold', '💎 Best hit (gold)', 'gold taken in one attack', 'The most gold taken in a single attack (each member\'s Battle Logs read by RQUM).'],
+  ['best_hit_kills', '🪓 Best hit (kills)', 'units killed in one attack', 'The most units killed in a single attack (each member\'s Battle Logs read by RQUM).'],
+  ['best_assassination', '🎯 Best assassination', 'units killed in one assassination', 'The most units killed in a single assassination (each member\'s outgoing spy log).'],
   ['gold_ratio', '⚖️ Gold ratio', 'gold plundered ÷ gold lost', 'Gold plundered ÷ gold lost to attacks this season (the game\'s Daily Summary).', 2],
 ];
 RQUM.RANKING_STATS = RANKINGS.map(([k]) => k);
@@ -3596,11 +3600,50 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digi
 RQUM.ffaView = (rows, opts) => {
   const wrap = el('div', 'rqum-ffa');
   const open = opts.open || [];
-  wrap.appendChild(el('p', 'rqum-muted', 'Members open to the clan right now: inside their hours, fort above their threshold, holding at least the gold shown. ✓: they hold it, as last seen. They then appear in your Attack list whatever its filters.'));
   if (opts.setFor) wrap.appendChild(ffaAddForm(open, opts));
+  // Every member with their state (opts.shared: rqum_member_settings, opts.players: the alliance).
+  if (opts.shared && opts.players) {
+    const all = RQUM.ffaStatusRows(opts.shared, opts.players, opts.me || {});
+    const n = (k) => all.filter((r) => r.state === k).length;
+    wrap.appendChild(el('p', 'rqum-muted', `🟢 open now: ${n('open')} · 💰 not enough gold: ${n('gold')} · 🕐 outside their hours: ${n('hours')} · 🏰 fort too low: ${n('fort')} · 🚫 never: ${n('never')} · ❓ not answered: ${n('none')}. Only 🟢 appear in your Attack list.`));
+    wrap.appendChild(ffaList(all, opts));
+    return wrap;
+  }
+  wrap.appendChild(el('p', 'rqum-muted', 'Members open to the clan right now: inside their hours, fort above their threshold, holding at least the gold shown. ✓: they hold it, as last seen.'));
   if (!open.length) wrap.appendChild(el('p', 'rqum-muted', 'Nobody is open right now.'));
   else wrap.appendChild(ffaList(open, opts));
   return wrap;
+};
+
+// Each member of the alliance and their FFA state, from their 3 answers and their last known
+// figures: state open | gold | hours | fort | never | none (not answered), and a short text.
+RQUM.ffaStatusRows = (sh, players, me = {}) => {
+  const now = new Date();
+  const m = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const local = (min) => { const d = new Date(now); d.setUTCHours(Math.floor(min / 60), min % 60, 0, 0); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+  const inWin = (f, t) => f === t || (f < t ? m >= f && m < t : m >= f || m < t);
+  const ORDER = { open: 0, gold: 1, hours: 2, fort: 3, never: 4, none: 5 };
+  return players.map((p) => {
+    const id = String(p.player_id);
+    const v = (k) => p.stats?.[k]?.v;
+    const base = { player_id: p.player_id, player_name: RQUM.cleanName(p.player_name), stats: p.stats, set_by: sh.attack_set_by?.[id] || null,
+      is_me: id === String(me.id ?? '') || Boolean(me.name && nameKey(p.player_name) === nameKey(me.name)) };
+    const gpt = sh.attack_gpt?.[id];
+    const goldSet = sh.attack_gold_set?.[id];
+    const need = gpt != null && typeof v('gold_per_turn') === 'number' ? Math.round(gpt * v('gold_per_turn')) : goldSet;
+    const w = sh.open_window?.[id];
+    const fortMin = Number(sh.open_fort?.[id]) || 0;
+    let state; let text;
+    if (!sh.ffa_answered?.[id] && gpt == null && goldSet == null) { state = 'none'; text = '❓ has not answered yet'; }
+    else if (gpt == null && goldSet == null) { state = 'never'; text = '🚫 never'; }
+    else if (w && !inWin(w[0], w[1])) { state = 'hours'; text = `🕐 closed, open ${local(w[0])} → ${local(w[1])}`; }
+    else if (fortMin && typeof v('fort_pct') === 'number' && v('fort_pct') < fortMin) { state = 'fort'; text = `🏰 fort ${v('fort_pct')}% under their ${fortMin}%`; }
+    else if (typeof v('gold_on_hand') === 'number' && need != null && v('gold_on_hand') < need) {
+      state = 'gold'; text = `💰 needs ${RQUM.formatNumber(need)}${gpt != null ? ` (${gpt}x GPT)` : ''}, holds ${RQUM.formatNumber(v('gold_on_hand'))}`;
+    } else { state = 'open'; text = `🟢 open${need ? ` from ${RQUM.formatNumber(need)}` : ''}${typeof v('gold_on_hand') === 'number' ? `, holds ${RQUM.formatNumber(v('gold_on_hand'))}` : ''}`; }
+    if (w && state !== 'hours' && state !== 'never' && state !== 'none' && w[0] !== w[1]) text += ` · ${local(w[0])} → ${local(w[1])}`;
+    return { ...base, min_gold: need || 0, state, status: text };
+  }).sort((a, b) => ORDER[a.state] - ORDER[b.state] || (b.stats?.gold_on_hand?.v || 0) - (a.stats?.gold_on_hand?.v || 0));
 };
 
 // "5M", "800k", "0" -> { gold }; "3x" -> { gpt: 300 } (hundredths of the gold per turn); else null.
@@ -3663,14 +3706,15 @@ function ffaList(rows, opts) {
     // Members open from some gold (no until): their gold on hand, ✓ when it is enough.
     const gold = typeof v('gold_on_hand') === 'number' && !r.until
       ? `holds ${RQUM.formatNumber(v('gold_on_hand'))}${v('gold_on_hand') >= r.min_gold ? ' ✓' : ''}` : null;
-    const meta = [v('level') ? `Lv ${v('level')}` : null, r.min_gold > 0 ? `from ${RQUM.formatNumber(r.min_gold)} gold` : r.until ? null : 'any gold',
+    const meta = r.status ? [v('level') ? `Lv ${v('level')}` : null, r.status, r.set_by ? `set by ${r.set_by}` : null].filter(Boolean).join(' · ')
+      : [v('level') ? `Lv ${v('level')}` : null, r.min_gold > 0 ? `from ${RQUM.formatNumber(r.min_gold)} gold` : r.until ? null : 'any gold',
       gold, r.until ? `until ${clock(r.until)}` : null, r.set_by ? `added by ${r.set_by}` : null].filter(Boolean).join(' · ');
     const name = el('span', 'rqum-list__name', RQUM.withClan(r.player_name || `#${r.player_id}`, r.stats?.clan?.v));
     const renamed = RQUM.renamedTag(r.stats?.former_name);
     if (renamed) name.appendChild(renamed);
     if (r.is_me) name.appendChild(el('span', 'rqum-muted', ' (you)'));
     row.append(name, el('span', 'rqum-list__meta', meta));
-    if (opts.setFor) {
+    if (opts.setFor && (!r.state || ['open', 'gold', 'hours', 'fort'].includes(r.state))) {
       const remove = el('button', 'rqum-link-btn', 'Remove');
       remove.type = 'button';
       remove.title = `Take ${r.player_name} out of the FFA list (as their own ⚙ Settings left empty)`;

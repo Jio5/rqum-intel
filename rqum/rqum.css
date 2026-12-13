@@ -1179,3 +1179,5 @@ table.rqum-bt .rqum-bt__net th, table.rqum-bt .rqum-bt__net td { border-bottom: 
 .rqum-ffa-ask__actions { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
 .rqum-ffa-mine { margin-bottom: 8px; }
 .rqum-ffa-web { margin-bottom: 10px; } .rqum-ffa-web > summary { cursor: pointer; font-weight: 600; color: #f5c842; } .rqum-ffa-web .rqum-ffa-ask__box { width: auto; max-height: none; }
+.rqum-armory-missing { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #e5534b; }
+.rqum-armory-missing.is-ok { color: #3fb950; }
