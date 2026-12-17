@@ -672,6 +672,9 @@ details.rqum-keys[open] > .rqum-keys__title::before { content: '▾ '; }
 .rqum-gear-chip .is-ok { color: #22c55e; }
 .rqum-gear-chip .is-missing { color: #ef4444; }
 .rqum-gear-chip .is-extra { color: #f59e0b; }
+.rqum-units-calc input { width: 120px; margin: 0 6px 0 0; padding: 0 6px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 4px;
+  background: rgba(0, 0, 0, .3); color: var(--color-text, #e8e8e8); font: 500 12px/1.6 system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.rqum-units-calc input:focus { outline: none; border-color: var(--color-gold, #d4af37); }
 /* Stats per gold on each line (Training, Armory, Battle Upgrades): the best of its table in gold. */
 .rqum-ratio { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 5px;
   background: rgba(255, 255, 255, .04); color: var(--color-text-muted, #9a9aa0); font: 500 11px/1.5 system-ui, sans-serif;
@@ -984,6 +987,7 @@ table.rqum-bt .rqum-bt__net th, table.rqum-bt .rqum-bt__net td { border-bottom: 
 .rqum-mass__only:hover { background: rgba(255,255,255,.14); }
 /* Mass tab: 🚀 Start mass and 📜 Masses (common.js, RQUM.massReportsView). */
 .rqum-mass__start { margin: 8px 0 2px; font-size: 12px; }
+.rqum-mass__rsvp { display: block; flex-basis: 100%; margin-top: 2px; cursor: help; }
 .rqum-mass__start-btn { padding: 3px 10px; font: inherit; font-weight: 600; color: #fff; background: #b91c1c; border: 1px solid #ef4444; border-radius: 6px; cursor: pointer; }
 .rqum-mass__start-btn:hover { background: #dc2626; }
 .rqum-mass__start-btn:disabled { opacity: .5; cursor: default; }
@@ -1181,3 +1185,21 @@ table.rqum-bt .rqum-bt__net th, table.rqum-bt .rqum-bt__net td { border-bottom: 
 .rqum-ffa-web { margin-bottom: 10px; } .rqum-ffa-web > summary { cursor: pointer; font-weight: 600; color: #f5c842; } .rqum-ffa-web .rqum-ffa-ask__box { width: auto; max-height: none; }
 .rqum-armory-missing { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #e5534b; }
 .rqum-armory-missing.is-ok { color: #3fb950; }
+
+/* Mass hours (mass-hours.js popup, Mass tab 🕐 Availability) */
+.rqum-hours.rqum-ffa-ask__box { width: min(760px, 96vw); }
+.rqum-hours__grid { margin: 12px 0 6px; user-select: none; }
+.rqum-hours__row { display: grid; grid-template-columns: 64px repeat(24, 1fr); gap: 2px; margin-bottom: 2px; align-items: center; }
+.rqum-hours__lbl { font-weight: 600; font-size: 13px; }
+.rqum-hours__hd { text-align: center; font-size: 11px; color: #9a90aa; }
+.rqum-hours__cell { height: 26px; min-width: 0; padding: 0; border: 1px solid #3a2f4a; border-radius: 4px; background: #241c30; cursor: pointer; }
+.rqum-hours__cell:hover { border-color: #c8a13a; }
+.rqum-hours__cell.is-on { background: #3fae6a; border-color: #4ade80; }
+.rqum-hours__tools { font-size: 13px; margin-bottom: 8px; }
+.rqum-hours__note { width: 100%; box-sizing: border-box; margin-top: 4px; }
+.rqum-hours-view h4 { margin: 14px 0 6px; color: #f5c842; }
+.rqum-hours__week { border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.rqum-hours__week th { font-weight: 600; color: #9a90aa; padding: 2px 4px; }
+.rqum-hours__week td { width: 22px; height: 22px; text-align: center; border: 1px solid #2c2438; color: #0f1a12; font-weight: 700; }
+.rqum-hours__week td.is-best { outline: 2px solid #f5c842; outline-offset: -2px; }
+.rqum-hours__best { margin: 0; padding-left: 18px; font-size: 13px; }

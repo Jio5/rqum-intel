@@ -638,7 +638,7 @@ RQUM.intelCard = (player, options = {}) => {
     }
     line.append(
       label,
-      stat.floor ? floorSpan(stat) : key === 'fort_pct' ? el('span', 'rqum-card__value', `${stat.v}%`) : valueSpan(stat.v),
+      stat.floor ? floorSpan(stat) : stat.ceiling ? ceilingSpan(stat) : key === 'fort_pct' ? el('span', 'rqum-card__value', `${stat.v}%`) : valueSpan(stat.v),
       el('span', `rqum-card__age ${RQUM.ageClass(stat.at)}`, RQUM.formatAge(stat.at)),
     );
     card.append(line, detail);
@@ -1555,6 +1555,21 @@ RQUM.massCapReached = (hits) => {
   return null;
 };
 
+// The answers to a scheduled mass's ✅ / ❌ / ❔ buttons on Discord (rqum_masses.rsvp: [{ name,
+// answer, member }]) in one line, with the members of its plan who have not answered (⏳).
+// "" for a mass not scheduled.
+const massRsvpKey = (s) => String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').trim().toLowerCase();
+function massRsvpText(m) {
+  if (!m?.scheduled || m.ended) return '';
+  const answers = Array.isArray(m.rsvp) ? m.rsvp : [];
+  const said = new Set(answers.map((a) => massRsvpKey(a.name)));
+  const waiting = (Array.isArray(m.plan?.members) ? m.plan.members : []).filter((n) => !said.has(massRsvpKey(n)));
+  const of = (k) => answers.filter((a) => a.answer === k).map((a) => a.name);
+  const parts = [['✅', of('yes')], ['❌', of('no')], ['❔', of('maybe')], ['⏳', waiting]].filter(([, l]) => l.length).map(([e, l]) => `${e} ${l.join(', ')}`);
+  return `🗳️ ${parts.join(' · ') || 'No answer yet'}`;
+}
+const MASS_RSVP_TITLE = 'Answers to the ✅ / ❌ / ❔ buttons under the mass\'s Discord messages (⏳: in its plan, no answer yet). Those who answered ❌ are unticked once in the target\'s table: tick them again to count them.';
+
 RQUM.massView = (data, opts = {}) => {
   const num = (st, k) => (typeof st?.[k]?.v === 'number' ? st[k].v : null);
   // A figure, or its floor when newer and above it ("> X" after a failed attack / spy operation).
@@ -1588,6 +1603,30 @@ RQUM.massView = (data, opts = {}) => {
     try { localStorage.setItem(OUT_KEY, JSON.stringify(outBy)); } catch (_) { /* not kept */ }
     draw();
   };
+  // A ❌ to a scheduled mass on Discord (rqum_masses.rsvp): that member unticked for its target,
+  // once per answer (ticked again here, they stay in). The answers seen: "massId|name", in this browser.
+  const RSVP_SEEN_KEY = 'rqumMassRsvpSeen';
+  let rsvpSeen = [];
+  try { rsvpSeen = JSON.parse(localStorage.getItem(RSVP_SEEN_KEY) || '[]') || []; } catch (_) { /* none */ }
+  const rsvpNew = [];
+  for (const m of data.masses || []) {
+    if (m.ended || !Array.isArray(m.rsvp)) continue;
+    const tid = String(m.target_id);
+    for (const a of m.rsvp) {
+      const seen = `${m.id}|${massRsvpKey(a.name)}`;
+      if (a.answer !== 'no' || rsvpSeen.includes(seen)) continue;
+      const member = allMembers.find((x) => massRsvpKey(x.name) === massRsvpKey(a.name));
+      if (!member) continue;
+      rsvpNew.push(seen);
+      outBy[tid] = [...new Set([...(outBy[tid] || []), member.id])];
+    }
+  }
+  if (rsvpNew.length) {
+    try {
+      localStorage.setItem(RSVP_SEEN_KEY, JSON.stringify([...rsvpSeen, ...rsvpNew].slice(-300)));
+      localStorage.setItem(OUT_KEY, JSON.stringify(outBy));
+    } catch (_) { /* not kept */ }
+  }
   // What each member in a target's mass does: everything (default) or the spy ops only ('spy':
   // sabotage, assassination). Remembered in this browser: { targetId: { memberId: 'spy' } }.
   const ROLE_KEY = 'rqumMassRoleBy';
@@ -1689,11 +1728,22 @@ RQUM.massView = (data, opts = {}) => {
   // us found in our logs).
   const TAB_KEY = 'rqumMassTab';
   let sub = 'tgo';
-  try { sub = localStorage.getItem(TAB_KEY) === 'us' ? 'us' : 'tgo'; } catch (_) { /* default */ }
+  try { sub = ({ us: 'us', hours: 'hours' })[localStorage.getItem(TAB_KEY)] || 'tgo'; } catch (_) { /* default */ }
   const subTabs = el('div', 'rqum-ranking__tabs');
   const tgoPane = el('div');
   const usPane = el('div');
-  wrap.append(subTabs, tgoPane, usPane);
+  // 🕐 Availability: when each member can join a mass (mass-hours.js), drawn when first opened.
+  const hoursPane = el('div');
+  let hoursDrawn = false;
+  const myHoursId = (() => {
+    const me = (data.members || []).find((m) => opts.myName && nameKey(m.player_name) === nameKey(opts.myName));
+    return me ? String(me.player_id) : null;
+  })();
+  const drawHours = () => {
+    hoursDrawn = true;
+    hoursPane.replaceChildren(RQUM.massHoursView(data.hours, data.members || [], { myId: myHoursId, save: opts.hoursSave, reload: opts.reload }));
+  };
+  wrap.append(subTabs, tgoPane, usPane, hoursPane);
   usPane.appendChild(el('p', 'rqum-muted rqum-mass__intro', `Our players (the alliance) and what a mass by TGO would cost them: the TGO players in range whose offense beats their defense, those whose spies get through, and the units a full TGO mass would kill (everyone of TGO in range with their ${MASS_ATTACKS} attacks of ${MASS_TURNS} turns, an assassination and a sabotage; worked out as our own masses, the other way). Raise the defense of those on top, or keep their units low.`));
   const usHolder = el('div', 'rqum-mass__body');
   usPane.appendChild(usHolder);
@@ -1733,7 +1783,9 @@ RQUM.massView = (data, opts = {}) => {
     level: num(t.stats, 'level'), off: num(t.stats, 'total_offense'), spy: num(t.stats, 'spy_offense'), siege: num(t.stats, 'siege_bonus') || 0,
     workshop: num(t.stats, 'siege_workshop') || 0, academy: num(t.stats, 'spy_academy') || 0, turns: null, war: null }));
   function paintTabs() {
-    subTabs.replaceChildren(...[['tgo', `🎯 Mass on TGO (${(data.targets || []).length})`], ['us', `🛡️ Mass on us (${(data.members || []).length})`]].map(([k, label]) => {
+    const answered = Array.isArray(data.hours) ? (data.members || []).filter((m) => data.hours.some((a) => String(a.player_id) === String(m.player_id))).length : null;
+    subTabs.replaceChildren(...[['tgo', `🎯 Mass on TGO (${(data.targets || []).length})`], ['us', `🛡️ Mass on us (${(data.members || []).length})`],
+      ['hours', `🕐 Availability${answered == null ? '' : ` (${answered}/${(data.members || []).length})`}`]].map(([k, label]) => {
       const b = el('button', k === sub ? 'is-active' : '', label);
       b.type = 'button';
       b.addEventListener('click', () => {
@@ -1746,6 +1798,8 @@ RQUM.massView = (data, opts = {}) => {
     }));
     tgoPane.hidden = sub !== 'tgo';
     usPane.hidden = sub !== 'us';
+    hoursPane.hidden = sub !== 'hours';
+    if (sub === 'hours' && !hoursDrawn) drawHours();
   }
   // Each of our players as the target of a full TGO mass (rowOf's Best), the most units lost first.
   function drawUs(rowOf) {
@@ -2305,6 +2359,12 @@ RQUM.massView = (data, opts = {}) => {
           if (ahead) {
             const at = new Date(running.started_at);
             bar.appendChild(el('span', 'rqum-muted', `📅 Mass scheduled by ${running.started_by || '?'} for ${at.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: hidden from the attack and spy lists from 24 hours before (📜 Masses, above). `));
+            const said = massRsvpText(running);
+            if (said) {
+              const rs = el('span', 'rqum-mass__rsvp', said);
+              rs.title = MASS_RSVP_TITLE;
+              bar.appendChild(rs);
+            }
           }
           // A scheduled mass whose time is past (not done): it can still take the order now as its plan.
           const late = running?.scheduled && !ahead && !running.done_at;
@@ -2420,6 +2480,12 @@ RQUM.massReportsView = (masses, opts = {}) => {
         ? `In everyone's attack and spy lists until ${day(new Date(holdAt).toISOString())}, ${time(new Date(holdAt).toISOString(), false)} (24 h before), hidden from then`
         : 'Hidden from everyone\'s attack and spy lists until then';
       line.appendChild(el('span', '', `📅 ${m.target_name || `#${m.target_id}`}: ${day(m.started_at)}, ${time(m.started_at, false)} (in ${RQUM.formatAge(new Date(Date.now() - (at - Date.now())).toISOString())}), scheduled by ${m.started_by || '?'}${members.length ? ` · ${members.length} member${members.length === 1 ? '' : 's'}: ${members.join(', ')}` : ''}. ${hold}; a reminder on Discord 30 minutes before.`));
+      const said = massRsvpText(m);
+      if (said) {
+        const rs = el('span', 'rqum-mass__rsvp', said);
+        rs.title = MASS_RSVP_TITLE;
+        line.appendChild(rs);
+      }
     } else {
       line.appendChild(el('span', '', `⏳ ${m.target_name || `#${m.target_id}`}: started by ${m.started_by || '?'} ${RQUM.formatAge(m.started_at)} ago. Its report comes about 45 min after the last hit, once everyone's logs are read (no hit within 3 h: closed).`));
       if (opts.massDone) {
@@ -3646,6 +3712,218 @@ RQUM.ffaStatusRows = (sh, players, me = {}) => {
   }).sort((a, b) => ORDER[a.state] - ORDER[b.state] || (b.stats?.gold_on_hand?.v || 0) - (a.stats?.gold_on_hand?.v || 0));
 };
 
+
+// ---- Mass hours (mass-hours.js popup, Mass tab 🕐 Availability) --------------------------------
+// Each member ticks the hours they can usually join a mass, in their own time zone: one row for
+// Mon-Fri, one for Sat-Sun (local hours 0-23), saved with their offset to UTC (minutes east).
+const MH_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+RQUM.myTimeZone = () => {
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { /* unknown */ }
+  const offset = -new Date().getTimezoneOffset();
+  const sign = offset < 0 ? '−' : '+';
+  const a = Math.abs(offset);
+  const utc = `UTC${sign}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, '0')}` : ''}`;
+  return { tz, offset, utc, label: tz ? `${tz.replace(/_/g, ' ')} (${utc})` : utc };
+};
+// Hours set -> "18h–24h, 2h–4h" (runs of consecutive hours; 24h = midnight).
+RQUM.hourRuns = (hours) => {
+  const hs = [...new Set((hours || []).map(Number))].sort((a, b) => a - b);
+  const runs = [];
+  for (const h of hs) {
+    const last = runs[runs.length - 1];
+    if (last && h === last[1] + 1) last[1] = h; else runs.push([h, h]);
+  }
+  return runs.map(([a, b]) => `${a}h–${b + 1}h`).join(', ');
+};
+// One answer -> the hours of the week in the viewer's time: Set of 0..167 (0 = Monday 0h, here).
+RQUM.massHoursSlots = (a) => {
+  const here = -new Date().getTimezoneOffset();
+  const out = new Set();
+  for (let d = 0; d < 7; d += 1) {
+    for (const h of (d < 5 ? a.weekday : a.weekend) || []) {
+      const min = d * 1440 + Number(h) * 60 - Number(a.tz_offset || 0) + here;
+      out.add(Math.floor((((min % 10080) + 10080) % 10080) / 60));
+    }
+  }
+  return out;
+};
+
+// The form: a.weekday / a.weekend (my answer or null); save({ tz, offset, weekday, weekend, note })
+// -> { ok, error }; onSaved(); cancel: () => void or null (with cancelLabel).
+RQUM.massHoursForm = (a, { save, onSaved, cancel, cancelLabel, note } = {}) => {
+  const zone = RQUM.myTimeZone();
+  const box = el('form', 'rqum-ffa-ask__box rqum-hours');
+  const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const intro = el('p', 'rqum-muted');
+  intro.append('Tick every hour you can usually be online for a mass, in ', el('b', '', 'your own time'), `: ${zone.label}, it is ${now} for you now. Click or drag over the hours.`);
+  box.append(el('h3', '', '🕐 RQUM: when can you join a mass?'), intro);
+  const rows = { weekday: new Set((a?.weekday || []).map(Number)), weekend: new Set((a?.weekend || []).map(Number)) };
+  let paint = null; // while the mouse is down: true = ticking, false = unticking
+  let last = null; // the last cell painted: [row, hour]
+  const cells = { weekday: [], weekend: [] };
+  const paintCell = (k, h, on) => {
+    if (on) rows[k].add(h); else rows[k].delete(h);
+    cells[k][h].classList.toggle('is-on', on);
+  };
+  const grid = el('div', 'rqum-hours__grid');
+  const head = el('div', 'rqum-hours__row');
+  head.appendChild(el('span', 'rqum-hours__lbl', ''));
+  for (let h = 0; h < 24; h += 1) head.appendChild(el('span', 'rqum-hours__hd', String(h)));
+  grid.appendChild(head);
+  for (const [k, label] of [['weekday', 'Mon–Fri'], ['weekend', 'Sat–Sun']]) {
+    const row = el('div', 'rqum-hours__row');
+    row.appendChild(el('span', 'rqum-hours__lbl', label));
+    for (let h = 0; h < 24; h += 1) {
+      const c = el('button', `rqum-hours__cell${rows[k].has(h) ? ' is-on' : ''}`);
+      c.type = 'button';
+      c.title = `${label} ${h}:00 – ${h + 1}:00 (your time)`;
+      c.addEventListener('mousedown', (e) => { e.preventDefault(); paint = !rows[k].has(h); last = [k, h]; paintCell(k, h, paint); });
+      // A fast drag skips cells: fill from the last one (same row) to this one.
+      c.addEventListener('mouseenter', () => {
+        if (paint === null) return;
+        const from = last && last[0] === k ? last[1] : h;
+        for (let x = Math.min(from, h); x <= Math.max(from, h); x += 1) paintCell(k, x, paint);
+        last = [k, h];
+      });
+      c.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); paintCell(k, h, !rows[k].has(h)); } });
+      cells[k].push(c);
+      row.appendChild(c);
+    }
+    grid.appendChild(row);
+  }
+  const stop = () => { paint = null; };
+  document.addEventListener('mouseup', stop);
+  const tools = el('div', 'rqum-hours__tools');
+  const copy = el('button', 'rqum-link-btn', 'Sat–Sun = Mon–Fri');
+  copy.type = 'button';
+  copy.addEventListener('click', () => { for (let h = 0; h < 24; h += 1) paintCell('weekend', h, rows.weekday.has(h)); });
+  const clear = el('button', 'rqum-link-btn', 'Clear');
+  clear.type = 'button';
+  clear.addEventListener('click', () => { for (const k of ['weekday', 'weekend']) for (let h = 0; h < 24; h += 1) paintCell(k, h, false); });
+  tools.append(copy, ' · ', clear);
+  const extra = el('input', 'rqum-hours__note');
+  extra.maxLength = 200;
+  extra.placeholder = 'Anything else? (e.g. not on Wednesdays, later on Fridays)';
+  extra.value = a?.note || '';
+  const ok = el('button', 'rqum-btn', 'Save');
+  ok.type = 'submit';
+  const actions = el('div', 'rqum-ffa-ask__actions');
+  actions.appendChild(ok);
+  if (cancel) {
+    const c = el('button', 'rqum-btn rqum-btn--ghost', cancelLabel || 'Cancel');
+    c.type = 'button';
+    c.addEventListener('click', () => { document.removeEventListener('mouseup', stop); cancel(); });
+    actions.appendChild(c);
+  }
+  if (note) actions.appendChild(el('span', 'rqum-muted', note));
+  box.append(grid, tools, extra, actions);
+  box.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!rows.weekday.size && !rows.weekend.size && !window.confirm('No hour ticked: save that you can hardly join masses?')) return;
+    ok.disabled = true;
+    const r = await save({ tz: zone.tz, offset: zone.offset, weekday: [...rows.weekday].sort((x, y) => x - y), weekend: [...rows.weekend].sort((x, y) => x - y), note: extra.value.trim() });
+    ok.disabled = false;
+    if (!r?.ok) return RQUM.toast(r?.error || 'Not saved', true);
+    document.removeEventListener('mouseup', stop);
+    RQUM.toast('Saved: your mass hours');
+    onSaved?.();
+  });
+  return box;
+};
+
+// 🕐 Availability (Mass tab): who answered, the week in the viewer's time (how many members can
+// join each hour; names on hover), the best hours, and each answer.
+// answers: rqum_mass_hours; members: the alliance; opts.myId, opts.save, opts.reload.
+RQUM.massHoursView = (answers, members, opts = {}) => {
+  const wrap = el('div', 'rqum-hours-view');
+  const zone = RQUM.myTimeZone();
+  if (!Array.isArray(answers)) {
+    wrap.appendChild(el('p', 'rqum-muted', 'The answers could not be had.'));
+    return wrap;
+  }
+  const byId = new Map(answers.map((a) => [String(a.player_id), a]));
+  const missing = (members || []).filter((m) => !byId.has(String(m.player_id))).map((m) => RQUM.cleanName(m.player_name)).sort((x, y) => x.localeCompare(y));
+  const total = (members || []).length;
+  const done = (members || []).length - missing.length;
+  const head = el('p', '');
+  head.append(el('b', '', `✅ ${done} / ${total} members answered`), missing.length ? ` · ⏳ not yet: ${missing.join(', ')}` : ' · everyone answered 🎉');
+  wrap.append(head, el('p', 'rqum-muted', `Hours in your time (${zone.label}). Each member answered in their own time zone; a square is how many can join a mass in that hour (names on hover).`));
+
+  const mine = opts.myId ? byId.get(String(opts.myId)) : null;
+  if (opts.save && opts.myId) {
+    const d = el('details', 'rqum-ffa-web');
+    d.open = !mine;
+    d.appendChild(el('summary', '', mine ? '✏️ My mass hours' : '⚠️ Answer: when can you join a mass?'));
+    d.appendChild(RQUM.massHoursForm(mine, { save: opts.save, onSaved: () => opts.reload?.() }));
+    wrap.appendChild(d);
+  }
+  if (!answers.length) {
+    wrap.appendChild(el('p', 'rqum-muted', 'No answer yet.'));
+    return wrap;
+  }
+  const who = Array.from({ length: 168 }, () => []);
+  for (const a of answers) for (const s of RQUM.massHoursSlots(a)) who[s].push(RQUM.cleanName(a.name));
+  const max = Math.max(1, ...who.map((w) => w.length));
+  const table = el('table', 'rqum-hours__week');
+  const hr = el('tr');
+  hr.appendChild(el('th', '', ''));
+  for (let h = 0; h < 24; h += 1) hr.appendChild(el('th', '', String(h)));
+  table.appendChild(hr);
+  for (let d = 0; d < 7; d += 1) {
+    const tr = el('tr');
+    tr.appendChild(el('th', '', MH_DAYS[d]));
+    for (let h = 0; h < 24; h += 1) {
+      const w = who[d * 24 + h];
+      const td = el('td', '', w.length ? String(w.length) : '');
+      td.style.background = w.length ? `rgba(74, 222, 128, ${(0.12 + 0.78 * (w.length / max)).toFixed(2)})` : '';
+      if (w.length === max) td.classList.add('is-best');
+      td.title = `${MH_DAYS[d]} ${h}:00 – ${h + 1}:00: ${w.length} member${w.length === 1 ? '' : 's'}${w.length ? `\n${w.sort((x, y) => x.localeCompare(y)).join(', ')}` : ''}`;
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+  wrap.appendChild(table);
+
+  // The best hours: consecutive hours of a day with the same members as one range; the most
+  // members first, then the longest, then the earliest in the week.
+  const ranges = [];
+  for (let s = 0; s < 168; s += 1) {
+    const w = who[s];
+    if (!w.length) continue;
+    const key = [...w].sort().join('|');
+    const last = ranges[ranges.length - 1];
+    if (last && last.end === s && last.key === key && Math.floor(s / 24) === Math.floor(last.start / 24)) last.end = s + 1;
+    else ranges.push({ start: s, end: s + 1, key, w: [...w].sort((x, y) => x.localeCompare(y)) });
+  }
+  const best = ranges.sort((x, y) => y.w.length - x.w.length || (y.end - y.start) - (x.end - x.start) || x.start - y.start).slice(0, 8);
+  const ul = el('ul', 'rqum-hours__best');
+  for (const r of best) {
+    const li = el('li');
+    li.append(el('b', '', `${MH_DAYS[Math.floor(r.start / 24)]} ${r.start % 24}h–${((r.end - 1) % 24) + 1}h`), ` · ${r.w.length} member${r.w.length === 1 ? '' : 's'}: ${r.w.join(', ')}`);
+    ul.appendChild(li);
+  }
+  wrap.append(el('h4', '', '🏆 Best hours'), ul);
+
+  // Each answer, its hours moved to the viewer's time.
+  const here = zone.offset;
+  const shift = (hours, off) => (hours || []).map((h) => ((Math.round(Number(h) + (here - Number(off || 0)) / 60) % 24) + 24) % 24);
+  const list = el('table', 'rqum-mass__table');
+  const th = el('tr');
+  for (const h of ['Player', 'Their time zone', 'Mon–Fri (your time)', 'Sat–Sun (your time)', 'Note', 'Answered']) th.appendChild(el('th', '', h));
+  list.appendChild(th);
+  for (const a of [...answers].sort((x, y) => RQUM.cleanName(x.name).localeCompare(RQUM.cleanName(y.name)))) {
+    const tr = el('tr');
+    const o = Number(a.tz_offset || 0);
+    const utc = `UTC${o < 0 ? '−' : '+'}${Math.floor(Math.abs(o) / 60)}${Math.abs(o) % 60 ? `:${String(Math.abs(o) % 60).padStart(2, '0')}` : ''}`;
+    tr.append(el('td', '', RQUM.cleanName(a.name)), el('td', 'rqum-muted', `${(a.tz || '').replace(/_/g, ' ')} ${utc}`.trim()),
+      el('td', '', RQUM.hourRuns(shift(a.weekday, o)) || '—'), el('td', '', RQUM.hourRuns(shift(a.weekend, o)) || '—'),
+      el('td', 'rqum-muted', a.note || ''), el('td', 'rqum-muted', a.answered_at ? new Date(a.answered_at).toLocaleDateString() : ''));
+    list.appendChild(tr);
+  }
+  wrap.append(el('h4', '', '📋 Answers'), list);
+  return wrap;
+};
 // "5M", "800k", "0" -> { gold }; "3x" -> { gpt: 300 } (hundredths of the gold per turn); else null.
 function ffaGoldInput(text) {
   const raw = String(text || '').trim().toLowerCase().replace(/\s+/g, '');
@@ -4095,8 +4373,25 @@ RQUM.floorOf = (stats, key) => {
   return newer && !(Number(known?.v) >= floor.v) ? floor : null;
 };
 
+// A successful spy operation (assassination) shows their spy defense was under my spy offense:
+// a ceiling, saved as <stat>_ceiling, shown as "< X" when newer than and under the last known
+// figure (that figure is then out of date).
+const CEILINGS = { spy_defense: 'spy_defense_ceiling' };
+RQUM.ceilingOf = (stats, key) => {
+  const ceil = stats?.[CEILINGS[key]];
+  if (typeof ceil?.v !== 'number') return null;
+  const known = stats[key];
+  if (typeof known?.v !== 'number') return ceil;
+  return new Date(ceil.at) >= new Date(known.at) && known.v > ceil.v ? ceil : null;
+};
+
 function withFloors(stats) {
   const out = { ...stats };
+  for (const [key, ceilKey] of Object.entries(CEILINGS)) {
+    delete out[ceilKey];
+    const ceil = RQUM.ceilingOf(stats, key);
+    if (ceil && !RQUM.floorOf(stats, key)) out[key] = { ...ceil, ceiling: true, known: stats[key] };
+  }
   for (const [key, floorKey] of Object.entries(FLOORS)) {
     const floor = stats[floorKey];
     delete out[floorKey];
@@ -4106,6 +4401,13 @@ function withFloors(stats) {
     if (newer && !(Number(known?.v) >= floor.v)) out[key] = { ...floor, floor: true, known };
   }
   return out;
+}
+
+function ceilingSpan(stat) {
+  const span = el('span', 'rqum-card__value rqum-card__value--floor', `< ${RQUM.formatNumber(stat.v)}`);
+  span.title = `An assassination got through with a spy offense of ${RQUM.formatExact(stat.v)}: it is lower than that`
+    + (stat.known ? ` (last known: ${RQUM.formatExact(stat.known.v)}, ${RQUM.formatAge(stat.known.at)} ago)` : '');
+  return span;
 }
 
 function floorSpan(stat) {

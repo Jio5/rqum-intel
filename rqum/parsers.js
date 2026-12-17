@@ -164,6 +164,52 @@
 
   const BUILDING_STATS = { siege_workshop: 'siege_workshop', spy_academy: 'spy_academy' };
 
+  // The header of my own operation's report: "Your Spy Offense: X · Target Spy Defense: Y".
+  // The target's spy defense at that moment, exact (an incoming report says "Attacker's").
+  function targetSpyDefense(page) {
+    const spans = [...page.querySelectorAll('.report-meta > span')];
+    if (!spans.some((s) => /^your spy offense:?$/i.test(txt(s.querySelector('strong'))))) return null;
+    const span = spans.find((s) => /^target spy defense:?$/i.test(txt(s.querySelector('strong'))));
+    if (!span) return null;
+    const copy = span.cloneNode(true);
+    copy.querySelector('strong')?.remove();
+    const v = valueOf(copy);
+    return typeof v === 'number' ? v : null;
+  }
+
+  // ---- Sabotage / assassination report: /game/spy/log/{id}, without intel sections ------
+  // Only the target's spy defense, from the report's header.
+  function fromOperationReport(doc) {
+    const page = [...doc.querySelectorAll('.intel-report-page')].find((p) => !p.matches(FOREIGN) && !p.querySelector('.intel-sections') && !p.querySelector('.report-caught-spy'));
+    if (!page) return [];
+    const link = page.querySelector('.report-actions a[href*="/game/player/"]');
+    const id = playerIdFromUrl(link?.getAttribute('href'));
+    const sd = targetSpyDefense(page);
+    if (!id || sd === null) return [];
+    let name = playerName(link);
+    if (!name || /profile|view|attack|spy|message/i.test(name)) name = txt(page.querySelector('.card-header h2')).replace(/^intelligence report:\s*/i, '').slice(0, 60) || null;
+    return [observation(id, name, 'recon', { spy_defense: sd },
+      page.querySelector('.report-meta time')?.getAttribute('datetime'))];
+  }
+
+  // ---- An assassination report: /game/spy/log/{id} --------------------------------------
+  // Its header gives no spy figure, but it got through: the target's spy defense was under the
+  // spy offense of the one who sent it (capture.js adds mine as a ceiling when it was mine).
+  // -> { id, name, at } or null (an incoming report names the attacker: left out).
+  function assassinationReport(doc) {
+    const page = [...doc.querySelectorAll('.intel-report-page')].find((p) => !p.matches(FOREIGN) && p.querySelector('.report-meta'));
+    if (!page || page.querySelector('.report-caught-spy')) return null;
+    const meta = txt(page.querySelector('.report-meta'));
+    if (!/operation:\s*assassinat/i.test(meta) || /attacker/i.test(meta)) return null;
+    if (!/units eliminated/i.test(txt(page))) return null;
+    const link = page.querySelector('.report-actions a[href*="/game/player/"]');
+    const id = playerIdFromUrl(link?.getAttribute('href'));
+    const at = page.querySelector('.report-meta time')?.getAttribute('datetime');
+    if (!id || !at) return null;
+    const name = txt(page.querySelector('.card-header h2')).replace(/^intelligence report:\s*/i, '').slice(0, 60) || null;
+    return { id, name, at };
+  }
+
   function fromSpyReport(doc) {
     const page = [...doc.querySelectorAll('.intel-report-page')].find((p) => !p.matches(FOREIGN) && p.querySelector('.intel-sections'));
     if (!page) return [];
@@ -223,6 +269,11 @@
       });
       if (rows.length) stats[key] = rows;
     });
+    // A report that does not show the spy defense (Corruption...): the one in its header.
+    if (!('spy_defense' in stats)) {
+      const sd = targetSpyDefense(page);
+      if (sd !== null) stats.spy_defense = sd;
+    }
     // Siege Workshop and Spy Academy levels as figures too (Mass tab: fort damage, assassinations).
     for (const b of stats.report_buildings || []) {
       const k = BUILDING_STATS[normKey(b.building || '')];
@@ -376,7 +427,7 @@
   function collectObservations(doc, loc) {
     const me = myPlayerId(doc);
     const merged = new Map();
-    const sources = [fromCaughtSpy(doc), fromSpyReport(doc), fromFailedSpy(doc), fromBattleReport(doc), fromProfile(doc, loc), fromTables(doc), fromRankings(doc), fromEnhancerRanks(doc), fromProtectionBadges(doc)];
+    const sources = [fromCaughtSpy(doc), fromSpyReport(doc), fromOperationReport(doc), fromFailedSpy(doc), fromBattleReport(doc), fromProfile(doc, loc), fromTables(doc), fromRankings(doc), fromEnhancerRanks(doc), fromProtectionBadges(doc)];
     for (const obs of sources.flat()) {
       if (obs.player_id === me || !Object.keys(obs.stats).length) continue;
       const key = `${obs.player_id}|${obs.source}|${obs.observed_at || ''}`;
@@ -635,5 +686,5 @@
     return out;
   }
 
-  RQUM.parsers = { FOREIGN, IGNORED_STATS, playerIdFromUrl, myPlayerId, playerName, collectObservations, collectOwnStats, collectClanRankings, collectSpyLogPage };
+  RQUM.parsers = { FOREIGN, IGNORED_STATS, playerIdFromUrl, myPlayerId, playerName, collectObservations, assassinationReport, collectOwnStats, collectClanRankings, collectSpyLogPage };
 })();

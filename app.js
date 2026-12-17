@@ -600,7 +600,8 @@
     let masses;
     let taken;
     let me;
-    try { [tgo, clan, war, masses, taken, me] = await Promise.all([call('rqum_mass_targets'), call('rqum_alliance'), call('rqum_war_clan').catch(() => []), call('rqum_masses').catch(() => null), call('rqum_masses_taken').catch(() => null), rpc('rqum_me').catch(() => null)]); } catch (err) {
+    let hours;
+    try { [tgo, clan, war, masses, taken, me, hours] = await Promise.all([call('rqum_mass_targets'), call('rqum_alliance'), call('rqum_war_clan').catch(() => []), call('rqum_masses').catch(() => null), call('rqum_masses_taken').catch(() => null), rpc('rqum_me').catch(() => null), call('rqum_mass_hours').catch(() => null)]); } catch (err) {
       body.replaceChildren(el('p', 'rqum-muted', err.message));
       return;
     }
@@ -613,8 +614,17 @@
       card.replaceChildren(close, p ? RQUM.intelCard(p) : el('p', 'rqum-muted', 'No stats yet.'));
       card.scrollIntoView({ block: 'nearest' });
     };
-    body.replaceChildren(card, RQUM.massView({ targets: tgo || [], members: clan || [], war: war || [], masses, taken }, {
+    const mine = (clan || []).find((m) => me?.name && String(m.player_name || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === String(me.name).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+    body.replaceChildren(card, RQUM.massView({ targets: tgo || [], members: clan || [], war: war || [], masses, taken, hours }, {
       pick,
+      // 🕐 Availability: my mass hours.
+      myName: me?.name,
+      hoursSave: mine ? async (a) => {
+        try {
+          await call('rqum_mass_hours_answer', { p_player_id: Number(mine.player_id), p_name: me.name, p_tz: a.tz || null, p_offset: a.offset, p_weekday: a.weekday, p_weekend: a.weekend, p_note: a.note || null });
+          return { ok: true };
+        } catch (err) { return { ok: false, error: err.message }; }
+      } : null,
       massStart: (id, name, plan) => call('rqum_mass_start', { p_target_id: Number(id), p_name: name || null, p_plan: plan || null }),
       massCancel: (id) => call('rqum_mass_cancel', { p_id: Number(id) }),
       massRepost: (id) => call('rqum_mass_repost', { p_id: Number(id) }),
@@ -787,6 +797,34 @@
     $('app').hidden = false;
     $('logout').hidden = false;
     showTab(store.get(TAB_STORAGE));
+    setTimeout(() => askMassHours().catch(() => {}), 1500);
+  }
+
+  // 🕐 Mass hours: the same popup as the extension's (mass-hours.js), until answered ("Later": not
+  // again for an hour in this browser). The answers are in the Mass tab (🕐 Availability).
+  const MASS_HOURS_LATER = 'rqumMassHoursLater';
+  async function askMassHours() {
+    if (document.querySelector('.rqum-ffa-ask')) return;
+    if (Date.now() - Number(store.get(MASS_HOURS_LATER) || 0) < 60 * 60000) return;
+    const [me, clan, hours] = await Promise.all([rpc('rqum_me'), call('rqum_alliance'), call('rqum_mass_hours')]);
+    const norm = (n) => String(n || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const mine = (clan || []).find((m) => me?.name && norm(m.player_name) === norm(me.name));
+    if (!mine || !Array.isArray(hours) || hours.some((a) => String(a.player_id) === String(mine.player_id))) return;
+    if (document.querySelector('.rqum-ffa-ask')) return;
+    const shade = el('div', 'rqum-ffa-ask');
+    shade.appendChild(RQUM.massHoursForm(null, {
+      save: async (a) => {
+        try {
+          await call('rqum_mass_hours_answer', { p_player_id: Number(mine.player_id), p_name: me.name, p_tz: a.tz || null, p_offset: a.offset, p_weekday: a.weekday, p_weekend: a.weekend, p_note: a.note || null });
+          return { ok: true };
+        } catch (err) { return { ok: false, error: err.message }; }
+      },
+      onSaved: () => shade.remove(),
+      cancel: () => { store.set(MASS_HOURS_LATER, String(Date.now())); shade.remove(); },
+      cancelLabel: 'Later',
+      note: ' For the clan to plan masses when most of us are online. Asked again until answered.',
+    }));
+    document.body.appendChild(shade);
   }
 
   $('login').addEventListener('submit', async (e) => {
