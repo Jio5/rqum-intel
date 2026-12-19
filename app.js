@@ -798,6 +798,7 @@
     $('logout').hidden = false;
     showTab(store.get(TAB_STORAGE));
     setTimeout(() => askMassHours().catch(() => {}), 1500);
+    setTimeout(() => askMass().catch(() => {}), 2500);
   }
 
   // 🕐 Mass hours: the same popup as the extension's (mass-hours.js), until answered ("Later": not
@@ -823,6 +824,30 @@
       cancel: () => { store.set(MASS_HOURS_LATER, String(Date.now())); shade.remove(); },
       cancelLabel: 'Later',
       note: ' For the clan to plan masses when most of us are online. Asked again until answered.',
+    }));
+    document.body.appendChild(shade);
+  }
+
+  // 📅 A scheduled mass whose plan has me, not answered yet: the same popup as the extension's
+  // (mass-ask.js), until answered ("Later": not again for an hour for that mass, in this browser).
+  const MASS_ASK_LATER = 'rqumMassAskLater';
+  async function askMass() {
+    if (document.querySelector('.rqum-ffa-ask')) return;
+    const list = await call('rqum_mass_mine');
+    let skip = {};
+    try { skip = JSON.parse(store.get(MASS_ASK_LATER) || '{}') || {}; } catch (_) { /* none */ }
+    const m = (list || []).find((x) => !x.mine && Date.now() - Number(skip[x.id] || 0) >= 60 * 60000 && Date.parse(x.started_at) > Date.now());
+    if (!m || document.querySelector('.rqum-ffa-ask')) return;
+    const shade = el('div', 'rqum-ffa-ask');
+    shade.appendChild(RQUM.massAskForm(m, {
+      answer: async (a) => {
+        try {
+          const r = await call('rqum_mass_rsvp', { p_mass: Number(m.id), p_answer: a });
+          return r?.closed ? { ok: false, error: 'this mass is over or cancelled' } : { ok: true };
+        } catch (err) { return { ok: false, error: err.message }; }
+      },
+      onDone: () => shade.remove(),
+      later: () => { skip[m.id] = Date.now(); store.set(MASS_ASK_LATER, JSON.stringify(skip)); shade.remove(); },
     }));
     document.body.appendChild(shade);
   }

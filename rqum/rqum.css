@@ -1203,3 +1203,33 @@ table.rqum-bt .rqum-bt__net th, table.rqum-bt .rqum-bt__net td { border-bottom: 
 .rqum-hours__week td { width: 22px; height: 22px; text-align: center; border: 1px solid #2c2438; color: #0f1a12; font-weight: 700; }
 .rqum-hours__week td.is-best { outline: 2px solid #f5c842; outline-offset: -2px; }
 .rqum-hours__best { margin: 0; padding-left: 18px; font-size: 13px; }
+
+/* Side menu: Vault link (Daily Muster) */
+.rqum-vault-link { position: relative; }
+.rqum-vault-dot {
+  display: inline-block; width: 9px; height: 9px; margin-left: 0.4rem; border-radius: 50%;
+  background: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25); vertical-align: middle;
+}
+
+/* 📅 A scheduled mass to answer (RQUM.massAskForm) */
+.rqum-mass-ask__facts { margin: 8px 0; padding-left: 0; list-style: none; line-height: 1.6; }
+.rqum-mass-ask__facts a { color: #f5c842; }
+.rqum-mass-ask__said { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(255,255,255,.05); }
+.rqum-mass-ask__buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.rqum-mass-ask__buttons .rqum-btn { width: auto; flex: 1 1 110px; margin-top: 0; font-size: 13px; padding: 8px 10px; }
+.rqum-mass-ask__yes { border-color: #22c55e !important; color: #4ade80 !important; }
+.rqum-mass-ask__no { border-color: #ef4444 !important; color: #f87171 !important; }
+.rqum-mass-ask__maybe { border-color: #9ca3af !important; color: #d1d5db !important; }
+.rqum-mass-ask__buttons .rqum-btn--ghost { flex: 0 0 auto; border-color: #6b7280; color: #9ca3af; }
+.rqum-mass-ask__buttons .rqum-btn.is-picked { background: rgba(255,255,255,.12); box-shadow: 0 0 0 2px currentColor inset; }
+/* The Dashboard's button after the ranks, and the popup's tabs (mass-ask.js) */
+.rqum-mass-rank { cursor: pointer; font: inherit; border-color: #c8a13a !important; }
+.rqum-mass-rank .rank-value { color: #f5c842; }
+.rqum-mass-rank.is-unanswered { border-color: #ef4444 !important; box-shadow: 0 0 0 1px #ef4444 inset; }
+.rqum-mass-rank.is-unanswered .rank-value { color: #fca5a5; }
+.rqum-mass-ask__wrap { display: flex; flex-direction: column; width: min(560px, 94vw); max-height: 92vh; }
+.rqum-mass-ask__wrap .rqum-mass-ask { width: auto; border-top-left-radius: 0; }
+.rqum-mass-ask__tabs { display: flex; flex-wrap: wrap; gap: 2px; }
+.rqum-mass-ask__tab { padding: 6px 10px; border: 1px solid #c8a13a; border-bottom: 0; border-radius: 8px 8px 0 0; background: #120d19;
+  color: #b9aec8; font: 600 12px system-ui, sans-serif; cursor: pointer; }
+.rqum-mass-ask__tab.is-on { background: #1b1424; color: #f5c842; }

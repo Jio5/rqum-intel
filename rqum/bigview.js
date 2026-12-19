@@ -41,7 +41,7 @@
     return span;
   }
 
-  function nameCell(id, name, { star = true, eye = false, clan = null, former = null } = {}) {
+  function nameCell(id, name, { star = true, eye = false, clan = null, former = null, vacation = null } = {}) {
     const cell = el('span', 'rqum-big__name');
     if (star) cell.appendChild(RQUM.favStar(id, name));
     const tag = RQUM.clanTag(clan);
@@ -49,6 +49,8 @@
     cell.appendChild(el('span', 'rqum-big__name-text', RQUM.cleanName(name) || `#${id}`));
     const renamed = RQUM.renamedTag(former);
     if (renamed) cell.appendChild(renamed);
+    const away = RQUM.vacationTag(vacation);
+    if (away) cell.appendChild(away);
     if (eye) {
       const img = el('img', 'rqum-list__badge');
       img.src = RQUM.assetUrl('icons/header-eye.png');
@@ -247,7 +249,7 @@
 
   // ---- Tabs ---------------------------------------------------------------------------------
   const playerCols = (extra = []) => [
-    { label: 'Player', num: false, value: (r) => r.name.toLowerCase(), cell: (r) => nameCell(r.id, r.name, { eye: r.player?.uses_rqum, clan: r.player?.stats?.clan?.v ?? r.clan, former: r.player?.stats?.former_name }) },
+    { label: 'Player', num: false, value: (r) => r.name.toLowerCase(), cell: (r) => nameCell(r.id, r.name, { eye: r.player?.uses_rqum, clan: r.player?.stats?.clan?.v ?? r.clan, former: r.player?.stats?.former_name, vacation: r.player?.stats?.vacation }) },
     ...extra,
     // The game's Overall rank, lowest first when sorted (sorting "high to low" puts #1 on top).
     { label: 'Rank', num: true, value: (r) => { const v = statOf(r.player, 'rank_overall'); return v == null ? null : -v; }, cell: (r) => {

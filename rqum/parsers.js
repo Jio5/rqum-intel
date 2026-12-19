@@ -65,15 +65,28 @@
   // shown after names: the game's gold protection badge after a tick ("🛡 12,345"), its 🎯,
   // or what other scripts add.
   function playerName(link) {
+    const text = linkText(link);
+    return text == null ? null : text.replace(STATUS_TAIL, '') // the game's status badges ("Hidden", "🏖 On Vacation"…)
+      .replace(/[\s🎯️]+$/u, '')
+      .slice(0, 60) || null;
+  }
+  // The game's status badges read after a name ("🏖 On Vacation", "Hidden Online"…), '' if none.
+  function statusOf(link) {
+    return STATUS_TAIL.exec(linkText(link) || '')?.[0].trim() || '';
+  }
+  function linkText(link) {
     if (!link) return null;
     const clone = link.cloneNode(true);
     clone.querySelectorAll('img, .player-avatar-placeholder-sm, .clan-badge, .friend-badge, .gold-protection-badge, [data-dtg-defense], [data-dtg-clan], [class*="dtg-"]').forEach((n) => n.remove());
     return txt(clone).replace(/\s*\(You\)$/, '')
       .replace(/\s*🛡.*$/u, '') // the gold badge, its figure and countdown
       .replace(/^[👤▾▸▼►\s]+/u, '') // the header's icon, a menu's arrow ("▾ Rage")
-      .replace(/[\s🎯️]+$/u, '')
-      .slice(0, 60) || null;
+      .replace(/[\s🎯️]+$/u, '');
   }
+  // The game's status badges after a name, when read as text (from Dec 2026): "Friend", "Hidden",
+  // "Online", "Offline", "🏖 On Vacation". Only after a space: a player named "Hidden" keeps it.
+  const STATUS_TAIL = /(?:\s+[^\p{L}\p{N}\s]*\s*(?:on vacation|hidden|online|offline|friend))+\s*$/iu;
+  RQUM.stripStatus = (name) => String(name ?? '').replace(STATUS_TAIL, '');
 
   function normKey(k) {
     return String(k).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -352,11 +365,15 @@
       if (labels.some((l) => EVENT_COLUMNS.test(l))) return;
       const columns = labels.map((l) => LIST_COLUMNS[l] || null);
 
+      // On vacation (the game's "🏖 On Vacation" badge): yes or no, only from a list that shows
+      // the game's status badges (one of its players has one).
+      const badges = [...table.querySelectorAll('tbody a[href*="/game/player/"]')].some((a) => statusOf(a));
       table.querySelectorAll('tbody tr').forEach((tr) => {
         const link = tr.querySelector('a[href*="/game/player/"]');
         const id = playerIdFromUrl(link?.getAttribute('href'));
         if (!id) return;
         const stats = {};
+        if (badges) stats.vacation = /vacation/i.test(statusOf(link));
         for (const [attr, key] of Object.entries(ROW_ATTRIBUTES)) {
           if (tr.hasAttribute(attr)) put(stats, key, parseValue(tr.getAttribute(attr)));
         }
@@ -404,7 +421,7 @@
         const link = tr.querySelector('a[href*="/game/player/"]');
         const id = playerIdFromUrl(link?.getAttribute('href'));
         const rank = txt(tr.querySelector('.rank-col')).match(/#(\d+)/);
-        if (id && rank) out.push(observation(id, playerName(link), 'rankings', { [key]: Number(rank[1]) }));
+        if (id && rank) out.push(observation(id, playerName(link), 'rankings', { [key]: Number(rank[1]), ...(/vacation/i.test(statusOf(link)) ? { vacation: true } : {}) }));
       });
     });
     return out;
@@ -686,5 +703,5 @@
     return out;
   }
 
-  RQUM.parsers = { FOREIGN, IGNORED_STATS, playerIdFromUrl, myPlayerId, playerName, collectObservations, assassinationReport, collectOwnStats, collectClanRankings, collectSpyLogPage };
+  RQUM.parsers = { FOREIGN, IGNORED_STATS, playerIdFromUrl, myPlayerId, playerName, statusOf, collectObservations, assassinationReport, collectOwnStats, collectClanRankings, collectSpyLogPage };
 })();

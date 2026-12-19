@@ -188,7 +188,8 @@ RQUM.ageClass = (iso) => {
 };
 
 // "👤 Vorlayn" -> "Vorlayn": the game's default-avatar placeholder can stick to a captured name.
-RQUM.cleanName = (name) => String(name ?? '').replace(/^[^\p{L}\p{N}]+/u, '').trim() || name;
+RQUM.cleanName = (name) => String(name ?? '').replace(/^[^\p{L}\p{N}]+/u, '')
+  .replace(/(?:\s+[^\p{L}\p{N}\s]*\s*(?:on vacation|hidden|online|offline|friend))+\s*$/iu, '').trim() || name; // + the game's status badges
 
 // Renamed in the game (stats.former_name, set by the database): "✏️ was Deadly" next to the
 // name. Lists show it for RENAMED_DAYS; the intel card (always: true) keeps it, as a ✏️ alone
@@ -200,6 +201,15 @@ RQUM.renamedTag = (former, always = false, compact = false) => {
   if (!always && !(days < RENAMED_DAYS)) return null;
   const tag = el('span', `rqum-renamed${compact ? ' is-compact' : ''}`, compact ? '✏️' : `✏️ was ${RQUM.cleanName(former.v)}`);
   tag.title = `Renamed in the game: was "${RQUM.cleanName(former.v)}" (name change seen ${RQUM.formatAge(former.at)} ago)`;
+  return tag;
+};
+
+// On vacation in the game (stats.vacation, read from the game's "🏖 On Vacation" badge in its
+// lists): 🏖 after the name while it is the last thing seen (up to 14 days old).
+RQUM.vacationTag = (vac) => {
+  if (vac?.v !== true || !((Date.now() - new Date(vac.at).getTime()) / 86400000 < 14)) return null;
+  const tag = el('span', 'rqum-vacation', ' 🏖');
+  tag.title = `On vacation in the game (seen ${RQUM.formatAge(vac.at)} ago)`;
   return tag;
 };
 
@@ -560,6 +570,8 @@ RQUM.intelCard = (player, options = {}) => {
   const title = el('div', 'rqum-card__title', RQUM.withClan(player.player_name || `#${player.player_id}`, player.stats?.clan?.v));
   const renamed = RQUM.renamedTag(player.stats?.former_name, true, true);
   if (renamed) title.appendChild(renamed);
+  const away = RQUM.vacationTag(player.stats?.vacation);
+  if (away) title.appendChild(away);
   // ⟳: this player only, asked again from the database (the figures are otherwise kept 2 minutes).
   if (player.player_id != null && RQUM.fetchPlayer) {
     const again = el('button', 'rqum-card__refresh', '⟳');
@@ -747,6 +759,8 @@ RQUM.allianceList = (players, profileLink) => {
     const name = el('span', 'rqum-list__name', RQUM.withClan(p.player_name || `#${p.player_id}`, p.stats?.clan?.v));
     const renamed = RQUM.renamedTag(p.stats?.former_name);
     if (renamed) name.appendChild(renamed);
+    const away = RQUM.vacationTag(p.stats?.vacation);
+    if (away) name.appendChild(away);
     if (p.uses_rqum) {
       const eye = el('img', 'rqum-list__badge');
       eye.src = RQUM.assetUrl('icons/header-eye.png');
@@ -906,7 +920,7 @@ RQUM.hitListGame = (doc) => {
       return { id: idOf(cell('Spy')?.querySelector('a')), name: txt(cell('Spy')), ops: num(cell('Ops')), wins: wl[0] || 0, losses: wl[1] || 0, recon: num(cell('Recon')),
         sabotage: num(cell('Sabotage')), assassin: num(cell('Assassin.')), killed: num(cell('Kills')), fort: num(cell('Fort Dmg')), last: txt(cell('Last Op')) };
     });
-    out.push({ id, name: txt(link), level: txt(row.querySelector('.hitlist-level')), game: true, added, by, tot, attackers, spies,
+    out.push({ id, name: RQUM.parsers?.playerName(link) || txt(link), level: txt(row.querySelector('.hitlist-level')), game: true, added, by, tot, attackers, spies,
       intel: row.querySelector('.hitlist-actions a[href*="/intel/"]')?.getAttribute('href') || null });
   }
   return out;
@@ -1568,6 +1582,71 @@ function massRsvpText(m) {
   const parts = [['✅', of('yes')], ['❌', of('no')], ['❔', of('maybe')], ['⏳', waiting]].filter(([, l]) => l.length).map(([e, l]) => `${e} ${l.join(', ')}`);
   return `🗳️ ${parts.join(' · ') || 'No answer yet'}`;
 }
+// "in 3h 25m" / "in 2d 4h" / "now" (a mass's time).
+RQUM.massLeft = (iso) => {
+  const mins = Math.round((Date.parse(iso) - Date.now()) / 60000);
+  if (mins <= 0) return 'now';
+  return `in ${mins >= 1440 ? `${Math.floor(mins / 1440)}d ${Math.floor((mins % 1440) / 60)}h`
+    : mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`}`;
+};
+
+// 📅 A scheduled mass whose plan has me (rqum_mass_mine): its popup, in the extension
+// (mass-ask.js: asked until answered, and the Dashboard's button) and on the web page.
+// m.mine: my answer so far ('yes' | 'no' | 'maybe' | null; shown, and changeable).
+// answer('yes' | 'no' | 'maybe') -> { ok, error }; the same answers as the buttons under its
+// Discord messages, which are redrawn with it. later(): its last button (laterLabel, "Later").
+RQUM.massAskForm = (m, { answer, later, onDone, laterLabel } = {}) => {
+  const box = el('div', 'rqum-ffa-ask__box rqum-mass-ask');
+  const at = new Date(m.started_at);
+  const left = RQUM.massLeft(m.started_at);
+  const name = m.target_name || `#${m.target_id}`;
+  box.appendChild(el('h3', '', `📅 RQUM: a mass is scheduled on ${name}`));
+  const facts = el('ul', 'rqum-mass-ask__facts');
+  const when = el('li');
+  when.append('🕐 ', el('b', '', at.toLocaleString([], { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })),
+    ` (your time) · ${left}`);
+  const target = el('li');
+  const link = el('a', '', name);
+  link.href = `https://darkthronegame.com/game/player/${m.target_id}`;
+  link.target = '_blank';
+  target.append('🎯 ', link);
+  facts.append(when, target);
+  const members = Array.isArray(m.plan?.members) ? m.plan.members : [];
+  if (members.length) facts.appendChild(el('li', '', `👥 ${members.join(', ')}`));
+  if (typeof m.plan?.total === 'number') {
+    const cap = Number(m.plan.cap) || 0;
+    facts.appendChild(el('li', '', `💀 Expected: ~${Math.round(m.plan.total).toLocaleString('en-US')} units killed${cap ? ` · cap ${Math.round(cap).toLocaleString('en-US')}` : ''}`));
+  }
+  if (m.started_by) facts.appendChild(el('li', 'rqum-muted', `Scheduled by ${m.started_by}`));
+  box.appendChild(facts);
+  box.appendChild(el('p', 'rqum-muted', 'Keep your 5 attacks, your assassination and your sabotage on them until then, and get your turns ready (10 per attack).'));
+  const said = massRsvpText({ scheduled: true, ended: false, rsvp: m.rsvp, plan: m.plan });
+  if (said) box.appendChild(el('p', 'rqum-mass-ask__said', said));
+  const LABELS = { yes: '✅ Present', no: '❌ Absent', maybe: '❔ Not sure' };
+  box.appendChild(el('p', '', m.mine ? `Your answer: ${LABELS[m.mine]} (click another to change it).` : 'Will you be there?'));
+  const row = el('div', 'rqum-mass-ask__buttons');
+  const msg = el('p', 'rqum-muted');
+  const buttons = [['yes', '✅ Present'], ['no', '❌ Absent'], ['maybe', '❔ Not sure']].map(([k, label]) => {
+    const b = el('button', `rqum-btn rqum-mass-ask__${k}${m.mine === k ? ' is-picked' : ''}`, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      buttons.forEach((x) => { x.disabled = true; });
+      msg.textContent = 'Saving…';
+      const res = await answer(k).catch((err) => ({ ok: false, error: err.message }));
+      if (res?.ok) { onDone?.(k); return; }
+      buttons.forEach((x) => { x.disabled = false; });
+      msg.textContent = `Not saved: ${res?.error || 'try again'}`;
+    });
+    return b;
+  });
+  const wait = el('button', 'rqum-btn rqum-btn--ghost', laterLabel || 'Later');
+  wait.type = 'button';
+  wait.addEventListener('click', () => later?.());
+  row.append(...buttons, wait);
+  box.append(row, msg, el('p', 'rqum-muted', 'Your answer also shows under the mass\'s messages on Discord (their ✅ / ❌ / ❔ buttons change it).'));
+  return box;
+};
+
 const MASS_RSVP_TITLE = 'Answers to the ✅ / ❌ / ❔ buttons under the mass\'s Discord messages (⏳: in its plan, no answer yet). Those who answered ❌ are unticked once in the target\'s table: tick them again to count them.';
 
 RQUM.massView = (data, opts = {}) => {
@@ -1598,6 +1677,10 @@ RQUM.massView = (data, opts = {}) => {
   let outBy = {};
   try { outBy = JSON.parse(localStorage.getItem(OUT_KEY) || '{}') || {}; } catch (_) { /* none */ }
   const isOut = (tid, mid) => (outBy[tid] || []).includes(mid);
+  // Never in the mass simulations (the leaders' call): left out of every target's figures and orders,
+  // their boxes locked. What they already did on a target still counts in its day.
+  const MASS_NEVER = new Set(['mungus', 'ctrlaltdefeat']);
+  const neverIn = (m) => MASS_NEVER.has(nameKey(m.name));
   const setOut = (tid, ids) => {
     if (ids.length) outBy[tid] = ids; else delete outBy[tid];
     try { localStorage.setItem(OUT_KEY, JSON.stringify(outBy)); } catch (_) { /* not kept */ }
@@ -1672,6 +1755,7 @@ RQUM.massView = (data, opts = {}) => {
       const tick = el('input');
       tick.type = 'checkbox';
       tick.checked = !a.out;
+      tick.disabled = a.never;
       tick.addEventListener('change', () => {
         const out = new Set(outBy[tid] || []);
         if (tick.checked) out.delete(a.id); else out.add(a.id);
@@ -1913,7 +1997,7 @@ RQUM.massView = (data, opts = {}) => {
         const beats = def && m.off != null ? m.off > def.v : null;
         const spyOk = sdef && m.spy != null ? m.spy > sdef.v : null;
         return { ...m, day, back, attacks, ratio: def && m.off != null ? m.off / def.v : null, beats, sure: beats && !def.floor,
-          spyOk, canAssassinate: spyOk && mayAssa && !day.assassinations, canSabotage: spyOk && maySabo && !day.sabotages, out: isOut(tid, m.id),
+          spyOk, canAssassinate: spyOk && mayAssa && !day.assassinations, canSabotage: spyOk && maySabo && !day.sabotages, out: neverIn(m) || isOut(tid, m.id), never: neverIn(m),
           role, mayHit, mayAssa, maySabo };
       }).sort((a, b) => (b.ratio || 0) - (a.ratio || 0));
       const attackers = everyone.filter((a) => !a.out);
@@ -2236,8 +2320,9 @@ RQUM.massView = (data, opts = {}) => {
           const spyBox = el('input');
           spyBox.type = 'checkbox';
           spyBox.checked = !a.out;
-          spyBox.disabled = box.checked;
+          spyBox.disabled = box.checked || a.never;
           spyBox.title = box.checked ? 'Untick the first box for the spy ops only' : spyBox.checked ? `${a.name} does the spy ops only (sabotage, assassination): untick to leave them out` : `Tick: ${a.name} does the spy ops only (sabotage, assassination)`;
+          if (a.never) { box.disabled = true; box.title = spyBox.title = `${a.name} is never in the mass simulations`; }
           const apply = (out, role) => {
             const ids = new Set(outBy[tid] || []);
             if (out) ids.add(a.id); else ids.delete(a.id);
@@ -2919,7 +3004,9 @@ RQUM.massesTakenView = (rows, opts = {}) => {
         one.addEventListener('toggle', () => {
           if (!one.open || one.dataset.drawn) return;
           one.dataset.drawn = '1';
-          one.appendChild(RQUM.massOnMeReport(r, { member: row.member }));
+          // 📣 Post to Discord on my own masses only (the database posts as the key's owner).
+          const mine = opts.massOnMePost && opts.myName && nameKey(row.member) === nameKey(opts.myName);
+          one.appendChild(RQUM.massOnMeReport(r, { member: row.member, ...(mine ? { massOnMePost: opts.massOnMePost, error: opts.error } : {}) }));
         });
         body.appendChild(one);
       }
@@ -3990,6 +4077,8 @@ function ffaList(rows, opts) {
     const name = el('span', 'rqum-list__name', RQUM.withClan(r.player_name || `#${r.player_id}`, r.stats?.clan?.v));
     const renamed = RQUM.renamedTag(r.stats?.former_name);
     if (renamed) name.appendChild(renamed);
+    const away = RQUM.vacationTag(r.stats?.vacation);
+    if (away) name.appendChild(away);
     if (r.is_me) name.appendChild(el('span', 'rqum-muted', ' (you)'));
     row.append(name, el('span', 'rqum-list__meta', meta));
     if (opts.setFor && (!r.state || ['open', 'gold', 'hours', 'fort'].includes(r.state))) {
@@ -4505,6 +4594,8 @@ RQUM.leaderboardView = (players, opts = {}) => {
       const name = el('td', 'rqum-lb__name', RQUM.withClan(RQUM.cleanName(p.player_name) || `#${p.player_id}`, p.stats?.clan?.v));
       const renamed = RQUM.renamedTag(p.stats?.former_name);
       if (renamed) name.appendChild(renamed);
+      const away = RQUM.vacationTag(p.stats?.vacation);
+      if (away) name.appendChild(away);
       const v = el('td', `rqum-lb__value${kind ? ` rqum-card__row--${kind}` : ''}`, s ? RQUM.formatNumber(s.v) : '—');
       v.title = s ? `${RQUM.formatExact(s.v)} · ${statOrigin(s)}` : 'Figure unknown: placed by its rank in the game';
       const r = el('td', `rqum-lb__rank${game ? ' is-game' : ''}`, `#${rank}`);
